@@ -89,12 +89,14 @@ const sb = supabase.createClient("https://dstzurjbjhsvndyaelwf.supabase.co", "sb
 const $ = id => document.getElementById(id);
 function showErr(t){ $("err").textContent = t; $("err").hidden = false; }
 
+const _q = new URLSearchParams(location.search + "&" + location.hash.replace(/^#/, ""));
+if (_q.get("error_description")) showErr("登入失敗：" + _q.get("error_description"));
 if (new URLSearchParams(location.search).get("denied")) showErr("此 Google 帳號沒有使用權限，請改用授權的帳號。");
 
 $("googleBtn").onclick = async () => {
   const r = await sb.auth.signInWithOAuth({
     provider: "google",
-    options: { redirectTo: location.origin + "/login", queryParams: { prompt: "select_account" } }
+    options: { redirectTo: location.origin + "/", queryParams: { prompt: "select_account" } }
   });
   if (r.error) showErr("登入失敗：" + r.error.message);
 };
