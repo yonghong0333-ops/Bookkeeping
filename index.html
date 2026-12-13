@@ -100,6 +100,10 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
 .colhead .amt.c2{color:var(--month)}
 :root{--month:#2f6fb3}
 @media (prefers-color-scheme:dark){:root{--month:#7db4f0}}
+.acct{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:22px 8px 0}
+.who{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:15px}
+.acct .logout{flex:none;width:auto;margin:0;padding:10px 24px;border-radius:999px;background:var(--card);color:var(--text);font-weight:600;font-size:16px;border:1px solid var(--line)}
+.acct .logout:focus-visible{outline:2px solid #111;outline-offset:2px}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 </head>
@@ -220,10 +224,12 @@ function render(){
     add.onclick = addItem; list.appendChild(add);
     view.appendChild(list);
   }
-  const out = document.createElement("button"); out.className = "logout";
-  out.textContent = "登出（" + (session.user.email || "") + "）";
+  const acct = document.createElement("div"); acct.className = "acct";
+  const who = document.createElement("span"); who.className = "who"; who.textContent = session.user.email || "";
+  const out = document.createElement("button"); out.className = "logout"; out.type = "button"; out.textContent = "登出";
   out.onclick = () => sb.auth.signOut();
-  view.appendChild(out);
+  acct.append(who, out);
+  view.appendChild(acct);
 }
 
 let editing = null, adding = false;
