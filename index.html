@@ -45,6 +45,9 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
 .sum{background:var(--card);border-radius:30px;padding:8px 20px}
 .sum div{display:flex;justify-content:space-between;padding:24px 0;font-size:19px;border-bottom:1px solid var(--line)}
 .sum div:last-child{border-bottom:0;font-weight:700}
+.sum .go{cursor:pointer}
+.sum .go:focus-visible{outline:2px solid #111;outline-offset:-2px;border-radius:12px}
+.chev{font-style:normal;color:var(--muted);margin-left:12px;font-size:22px}
 .pos{color:var(--income)} .neg{color:var(--expense)}
 .month{display:flex;justify-content:space-between;align-items:center;margin:18px 8px 0;color:var(--muted);font-size:16px}
 .month input{font:inherit;font-size:17px;border:0;background:var(--card);color:var(--text);border-radius:999px;padding:8px 16px;text-align:center}
@@ -160,13 +163,17 @@ function render(){
   $("title").textContent = tab==="income" ? "收入" : tab==="expense" ? "支出" : "合計";
 
   if (tab==="total"){
-    const box = (src) => { const i = sumOf("income",src), e = sumOf("expense",src), t = i-e;
-      return '<div class="sum">'+
-      '<div><span>收入</span><span class="pos">'+fmt(i)+'</span></div>'+
-      '<div><span>支出</span><span class="neg">'+fmt(e)+'</span></div>'+
-      '<div><span>結餘</span><span class="'+(t<0?"neg":"pos")+'">'+fmt(t)+'</span></div></div>'; };
+    const box = (src, go) => { const i = sumOf("income",src), e = sumOf("expense",src), t = i-e;
+      const row = (type, label, cls, v) => '<div' + (go ? ' class="go" role="button" tabindex="0" data-go="'+type+'" aria-label="查看'+label+'細項"' : '') + '><span>'+label+'</span><span><span class="'+cls+'">'+fmt(v)+'</span>' + (go ? '<i class="chev">›</i>' : '') + '</span></div>';
+      return '<div class="sum">' + row("income","收入","pos",i) + row("expense","支出","neg",e) +
+        '<div><span>結餘</span><span class="'+(t<0?"neg":"pos")+'">'+fmt(t)+'</span></div></div>'; };
     $("title").textContent = "當日合計";
-    view.innerHTML = box(amounts) + '<h2>' + (cur.getMonth()+1) + ' 月累計</h2>' + box(monthAmounts);
+    view.innerHTML = box(amounts, true) + '<h2>' + (cur.getMonth()+1) + ' 月累計</h2>' + box(monthAmounts, false);
+    view.querySelectorAll("[data-go]").forEach(el => {
+      const go = () => { tab = el.dataset.go; render(); };
+      el.onclick = go;
+      el.onkeydown = e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); go(); } };
+    });
   } else {
     const list = document.createElement("div"); list.className = "list";
     cats.filter(c=>c.type===tab).forEach(c=>{
