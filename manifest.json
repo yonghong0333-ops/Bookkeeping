@@ -1,10 +1,10 @@
 {
-  "name": "最愛動漫",
-  "short_name": "最愛動漫",
+  "name": "有聲書",
+  "short_name": "有聲書",
   "start_url": "/",
   "icons": [
     {
-      "src": "/icon-512.png?v=1",
+      "src": "/icon-512.png?v=2",
       "sizes": "512x512",
       "type": "image/png"
     }
