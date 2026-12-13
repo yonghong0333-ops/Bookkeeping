@@ -113,6 +113,16 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
 .confirm p{font-size:16px;line-height:1.6;margin:0 0 16px}
 .sheet .btns .danger{background:var(--expense);color:#fff}
 [hidden]{display:none!important}
+.listfoot{display:flex;justify-content:space-between;border-top:1px solid var(--line)}
+.listfoot .add{width:auto;border-top:0}
+.sortrow{cursor:default;user-select:none;-webkit-user-select:none;padding:6px 0}
+.sortrow.drag{background:var(--seg);border-radius:14px}
+.grip{flex:none;width:56px;height:48px;border:0;background:none;font:inherit;font-size:24px;color:var(--muted);cursor:grab;touch-action:none;-webkit-touch-callout:none}
+.grip:focus-visible{outline:2px solid #111;outline-offset:-2px;border-radius:12px}
+.wipe{display:block;margin:28px auto 0;background:none;border:0;color:var(--expense);font:inherit;font-size:16px;font-weight:600;padding:10px 16px;cursor:pointer}
+.wipe:focus-visible{outline:2px solid #111;outline-offset:2px}
+.sheet .opt{display:block;width:100%;text-align:left;font:inherit;font-size:17px;font-weight:600;color:var(--text);background:var(--seg);border:0;border-radius:14px;padding:14px 16px;margin-bottom:10px;cursor:pointer}
+.sheet .opt small{display:block;font-size:14px;font-weight:400;color:var(--muted);margin-top:4px;line-height:1.5}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 </head>
@@ -159,6 +169,21 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
   </div>
 </div>
 
+<div class="mask" id="wipeMask">
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="wipeTitle">
+    <h3 id="wipeTitle"></h3>
+    <div id="wipeChoose">
+      <button type="button" class="opt" id="wipeAmounts">只清除金額<small>刪除所有日期的金額紀錄，保留收入、支出項目</small></button>
+      <button type="button" class="opt" id="wipeAll">刪除整個專案資料<small>刪除所有項目和所有金額紀錄</small></button>
+    </div>
+    <div class="confirm" id="wipeConfirm" hidden><p id="wipeText" role="alert"></p></div>
+    <div class="btns">
+      <button type="button" id="wipeCancel">取消</button>
+      <button type="button" class="danger" id="wipeNext" hidden></button>
+    </div>
+  </div>
+</div>
+
 <script>
 const SUPABASE_URL = "https://dstzurjbjhsvndyaelwf.supabase.co";
 const SUPABASE_KEY = "sb_publishable_OuaCnaEVIp9wgIVRzwSrbg_aYAbMcWt";
@@ -195,7 +220,7 @@ async function load(){
   const c = await sb.from("categories").select("*").order("sort_order");
   if (c.error){ setMsg("讀取失敗：" + c.error.message); return; }
   cats = c.data;
-  if (!cats.length) setMsg("此帳號沒有讀寫權限，或資料庫沒有項目。");
+  if (!cats.length) setMsg("目前沒有任何項目。");
   const e = await sb.from("entries").select("category_id,amount,entry_date").gte("entry_date", monthStart()).lte("entry_date", monthEnd());
   if (e.error){ setMsg("讀取失敗：" + e.error.message); return; }
   amounts = {}; monthAmounts = {}; rawAmounts = {}; monthRows = {};
@@ -237,8 +262,9 @@ function render(){
     const list = document.createElement("div"); list.className = "list";
     const head = document.createElement("div"); head.className = "colhead";
     head.innerHTML = '<span></span><span class="amt c1">當日</span><span class="amt c2">當月累計</span>';
-    list.appendChild(head);
+    if (!sorting) list.appendChild(head);
     cats.filter(c=>c.type===tab).forEach(c=>{
+      if (sorting){ list.appendChild(sortRow(c)); return; }
       const v = amounts[c.id];
       const b = document.createElement("button"); b.className = "row";
       const n = document.createElement("span"); n.textContent = c.name;
@@ -251,9 +277,14 @@ function render(){
     });
     const sub = document.createElement("div"); sub.className = "subtotal";
     sub.innerHTML = '<span>' + (tab==="income" ? "收入" : "支出") + '合計</span><span class="amt c1">' + fmt(sumOf(tab)) + '</span><span class="amt c2">' + fmt(sumOf(tab, monthAmounts)) + '</span>';
-    list.appendChild(sub);
+    if (!sorting) list.appendChild(sub);
     const add = document.createElement("button"); add.className = "add"; add.textContent = "＋ 新增項目";
-    add.onclick = addItem; list.appendChild(add);
+    add.onclick = addItem;
+    const srt = document.createElement("button"); srt.type = "button"; srt.className = "add"; srt.textContent = sorting ? "完成" : "⇅ 調整順序";
+    srt.onclick = () => { sorting = !sorting; render(); };
+    const foot = document.createElement("div"); foot.className = "listfoot";
+    if (sorting) foot.append(document.createElement("span"), srt); else foot.append(add, srt);
+    list.appendChild(foot);
     view.appendChild(list);
   }
   const acct = document.createElement("div"); acct.className = "acct";
@@ -262,6 +293,67 @@ function render(){
   out.onclick = () => sb.auth.signOut();
   acct.append(who, out);
   view.appendChild(acct);
+  if (tab === "total"){
+    const w = document.createElement("button"); w.type = "button"; w.className = "wipe"; w.textContent = "刪除記帳資料";
+    w.onclick = openWipe; view.appendChild(w);
+  }
+}
+
+// 調整順序：拖曳右側 ≡（鍵盤可用上下鍵），放開就儲存
+let sorting = false, saving = Promise.resolve();
+function sortRow(c){
+  const row = document.createElement("div"); row.className = "row sortrow"; row.dataset.id = c.id;
+  const n = document.createElement("span"); n.textContent = c.name;
+  const g = document.createElement("button"); g.type = "button"; g.className = "grip"; g.textContent = "≡";
+  g.setAttribute("aria-label", "移動 " + c.name);
+  g.onpointerdown = e => {
+    if (!e.isPrimary || e.button !== 0) return;
+    e.preventDefault(); row.classList.add("drag");
+    const move = ev => {
+      if (ev.pointerId !== e.pointerId) return;
+      const others = [...row.parentNode.querySelectorAll(".sortrow")].filter(x => x !== row);
+      const after = others.find(x => { const r = x.getBoundingClientRect(); return ev.clientY < r.top + r.height/2; });
+      if (after) row.parentNode.insertBefore(row, after);
+      else others.length && others[others.length-1].after(row);
+    };
+    const up = ev => {
+      if (ev.pointerId !== e.pointerId) return;
+      removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
+      row.classList.remove("drag"); saveOrder(row.parentNode);
+    };
+    addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
+  };
+  g.onkeydown = e => {
+    const other = e.key === "ArrowUp" ? row.previousElementSibling : e.key === "ArrowDown" ? row.nextElementSibling : null;
+    if (!other || !other.classList.contains("sortrow")) return;
+    e.preventDefault();
+    if (e.key === "ArrowUp") other.before(row); else other.after(row);
+    g.focus(); saveOrder(row.parentNode);
+  };
+  row.append(n, g);
+  return row;
+}
+function saveOrder(list){
+  const ids = [...list.querySelectorAll(".sortrow")].map(x => x.dataset.id);
+  const changed = [];
+  ids.forEach((id, i) => {
+    const c = cats.find(x => String(x.id) === id);
+    if (c && c.sort_order !== i+1){ c.sort_order = i+1; changed.push(c); }
+  });
+  if (!changed.length) return;
+  cats.sort((a,b) => a.sort_order - b.sort_order);
+  const jobs = changed.map(c => ({ id: c.id, sort_order: c.sort_order }));
+  setMsg("");
+  saving = saving.then(async () => {
+    for (const j of jobs){
+      const r = await sb.from("categories").update({ sort_order: j.sort_order }).eq("id", j.id).select();
+      if (r.error || !r.data.length){
+        await load();
+        setMsg("順序沒有存成功：" + (r.error ? r.error.message : "資料庫不允許修改項目。"));
+        return;
+      }
+    }
+  }).catch(() => setMsg("順序沒有存成功，請檢查網路後再試。"));
 }
 
 let editing = null, adding = false;
@@ -337,10 +429,55 @@ $("sheetOk").onclick = async () => {
 };
 $("sheetInput").addEventListener("keydown", e => { if (e.key==="Enter") $("sheetOk").click(); if (e.key==="Escape") closeSheet(); });
 
-document.querySelectorAll(".seg button").forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
+document.querySelectorAll(".seg button").forEach(b => b.onclick = () => { tab = b.dataset.tab; sorting = false; render(); });
 $("prev").onclick = () => { cur.setDate(cur.getDate()-1); slide = -1; if (session) load(); };
 $("next").onclick = () => { cur.setDate(cur.getDate()+1); slide = 1; if (session) load(); };
 $("datePick").onchange = e => { if (!e.target.value) return; const [y,m,d] = e.target.value.split("-").map(Number); const next = new Date(y, m-1, d); slide = Math.sign(next - new Date(cur.getFullYear(), cur.getMonth(), cur.getDate())); cur = next; if (session) load(); };
+
+// 刪除記帳資料：選範圍後要連續確認 3 次
+let wipeMode = null, wipeStep = 0, wiping = false;
+const wipeWarnings = {
+  amounts: [
+    "你要清除「所有日期」的金額紀錄。項目名稱會保留。",
+    "這不是只清今天或本月，過去每一天的金額都會刪掉，所有使用者看到的資料都會一起消失。",
+    "最後一次確認：按下「確定刪除」後立即執行，無法復原。"
+  ],
+  all: [
+    "你要刪除整個專案的記帳資料，包含所有收入、支出項目。",
+    "每個項目和過去每一天的金額都會刪掉，所有使用者看到的資料都會一起消失。",
+    "最後一次確認：按下「確定刪除」後立即執行，無法復原。"
+  ]
+};
+function showWipe(){
+  const choosing = !wipeMode;
+  $("wipeChoose").hidden = !choosing;
+  $("wipeConfirm").hidden = choosing;
+  $("wipeNext").hidden = choosing;
+  if (choosing){ $("wipeTitle").textContent = "刪除記帳資料"; return; }
+  $("wipeTitle").textContent = "警告 " + (wipeStep+1) + " / 3";
+  $("wipeText").textContent = wipeWarnings[wipeMode][wipeStep];
+  $("wipeNext").textContent = wipeStep < 2 ? "我了解，下一步" : "確定刪除";
+  $("wipeCancel").focus();
+}
+function openWipe(){ wipeMode = null; wipeStep = 0; showWipe(); $("wipeMask").classList.add("on"); }
+function closeWipe(){ if (!wiping) $("wipeMask").classList.remove("on"); }
+$("wipeAmounts").onclick = () => { wipeMode = "amounts"; showWipe(); };
+$("wipeAll").onclick = () => { wipeMode = "all"; showWipe(); };
+$("wipeCancel").onclick = closeWipe;
+$("wipeMask").onclick = e => { if (e.target.id === "wipeMask") closeWipe(); };
+let lastTap = 0;
+$("wipeNext").onclick = async () => {
+  // 避免連點直接穿過三次警告
+  if (wiping || Date.now() - lastTap < 800) return;
+  lastTap = Date.now();
+  if (wipeStep < 2){ wipeStep++; showWipe(); return; }
+  wiping = true; $("wipeNext").textContent = "刪除中…";
+  let r = await sb.from("entries").delete().not("category_id", "is", null);
+  if (!r.error && wipeMode === "all") r = await sb.from("categories").delete().not("id", "is", null);
+  wiping = false; closeWipe();
+  await load();
+  setMsg(r.error ? "刪除失敗：" + r.error.message : "已刪除完成。");
+};
 
 async function guard(s){
   if (!s){
