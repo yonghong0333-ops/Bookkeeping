@@ -36,6 +36,11 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
   font-size:19px;line-height:1.4;padding:28px 0;border-bottom:1px solid var(--line);cursor:pointer
 }
 .row:last-of-type{border-bottom:0}
+.row>span:first-child{flex:1;min-width:0}
+.amt{min-width:76px;text-align:right}
+.colhead{display:flex;align-items:center;padding:18px 0 0;font-size:14px;color:var(--muted)}
+.colhead>span:first-child{flex:1}
+.mon{color:var(--muted)}
 .amt{font-size:17px;color:var(--muted);font-variant-numeric:tabular-nums}
 .amt.has{color:var(--text);font-weight:600}
 .add{
@@ -176,13 +181,18 @@ function render(){
     });
   } else {
     const list = document.createElement("div"); list.className = "list";
+    const head = document.createElement("div"); head.className = "colhead";
+    head.innerHTML = '<span></span><span class="amt">當日</span><span class="amt">當月累計</span>';
+    list.appendChild(head);
     cats.filter(c=>c.type===tab).forEach(c=>{
       const v = amounts[c.id];
       const b = document.createElement("button"); b.className = "row";
       const n = document.createElement("span"); n.textContent = c.name;
       if (Number(c.fee_percent) > 0){ const f = document.createElement("small"); f.className = "fee"; f.textContent = " 扣 " + Number(c.fee_percent) + "%"; n.appendChild(f); }
       const a = document.createElement("span"); a.className = "amt"+(v?" has":""); a.textContent = v ? fmt(v) : "—";
-      b.append(n,a); b.onclick = () => openSheet(c);
+      const mv = monthAmounts[c.id];
+      const m = document.createElement("span"); m.className = "amt mon" + (mv ? " has" : ""); m.textContent = mv ? fmt(mv) : "—";
+      b.append(n,a,m); b.onclick = () => openSheet(c);
       list.appendChild(b);
     });
     const add = document.createElement("button"); add.className = "add"; add.textContent = "＋ 新增項目";
