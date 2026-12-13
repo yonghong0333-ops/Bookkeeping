@@ -82,6 +82,20 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
 .login button,.logout{font:inherit;font-size:17px;font-weight:600;padding:14px;border-radius:14px;border:0;cursor:pointer;background:#111;color:#fff;width:100%}
 .logout{background:none;color:var(--muted);font-weight:400;margin-top:18px;width:auto;padding:8px}
 .msg{margin:14px 8px 0;font-size:15px;color:var(--muted)}
+.row{padding:20px 0;font-size:18px;gap:8px}
+.row .amt,.colhead .amt,.subtotal .amt{flex:none;text-align:right}
+.c1{width:84px}.c2{width:108px}
+.amt{font-variant-numeric:tabular-nums}
+.amt:not(.has){opacity:.4}
+.amt.has{font-weight:600;color:var(--text)}
+.mon.has{font-weight:400}
+.colhead{gap:8px;padding:16px 0 2px}
+.colhead .amt{font-size:13px;opacity:1}
+.subtotal{display:flex;align-items:center;gap:8px;padding:20px 0;font-size:17px;font-weight:700}
+.subtotal>span:first-child{flex:1}
+.subtotal .amt{opacity:1;font-weight:700;font-size:17px}
+.add{padding:20px 0}
+@media (max-width:380px){.row{font-size:16px}.c1{width:68px}.c2{width:90px}.amt{font-size:15px}}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 </head>
@@ -182,19 +196,22 @@ function render(){
   } else {
     const list = document.createElement("div"); list.className = "list";
     const head = document.createElement("div"); head.className = "colhead";
-    head.innerHTML = '<span></span><span class="amt">當日</span><span class="amt">當月累計</span>';
+    head.innerHTML = '<span></span><span class="amt c1">當日</span><span class="amt c2">當月累計</span>';
     list.appendChild(head);
     cats.filter(c=>c.type===tab).forEach(c=>{
       const v = amounts[c.id];
       const b = document.createElement("button"); b.className = "row";
       const n = document.createElement("span"); n.textContent = c.name;
       if (Number(c.fee_percent) > 0){ const f = document.createElement("small"); f.className = "fee"; f.textContent = " 扣 " + Number(c.fee_percent) + "%"; n.appendChild(f); }
-      const a = document.createElement("span"); a.className = "amt"+(v?" has":""); a.textContent = v ? fmt(v) : "—";
+      const a = document.createElement("span"); a.className = "amt c1"+(v?" has":""); a.textContent = v ? fmt(v) : "—";
       const mv = monthAmounts[c.id];
-      const m = document.createElement("span"); m.className = "amt mon" + (mv ? " has" : ""); m.textContent = mv ? fmt(mv) : "—";
+      const m = document.createElement("span"); m.className = "amt c2 mon" + (mv ? " has" : ""); m.textContent = mv ? fmt(mv) : "—";
       b.append(n,a,m); b.onclick = () => openSheet(c);
       list.appendChild(b);
     });
+    const sub = document.createElement("div"); sub.className = "subtotal";
+    sub.innerHTML = '<span>' + (tab==="income" ? "收入" : "支出") + '合計</span><span class="amt c1">' + fmt(sumOf(tab)) + '</span><span class="amt c2">' + fmt(sumOf(tab, monthAmounts)) + '</span>';
+    list.appendChild(sub);
     const add = document.createElement("button"); add.className = "add"; add.textContent = "＋ 新增項目";
     add.onclick = addItem; list.appendChild(add);
     view.appendChild(list);
