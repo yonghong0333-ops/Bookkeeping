@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>記帳</title>
+<style>
+:root{
+  --bg1:#fdf1e6; --bg2:#fbe9dc; --card:#ffffff; --seg:#ececec;
+  --text:#111; --muted:#8a8178; --line:#ececec; --accent:#111;
+  --income:#2e7d4f; --expense:#c2452d;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;min-height:100%}
+body{
+  font-family:-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;
+  background:linear-gradient(160deg,var(--bg1),var(--bg2));
+  color:var(--text);
+  padding:max(16px,env(safe-area-inset-top)) 16px max(32px,env(safe-area-inset-bottom));
+}
+.app{max-width:480px;margin:0 auto}
+.seg-wrap{background:var(--card);border-radius:28px;padding:14px 16px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);background:var(--seg);border-radius:999px;padding:4px;gap:4px}
+.seg button{
+  border:0;background:transparent;font:inherit;font-size:17px;font-weight:600;
+  padding:12px 0;border-radius:999px;color:var(--text);cursor:pointer
+}
+.seg button[aria-selected="true"]{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.seg button:focus-visible,.row:focus-visible,.add:focus-visible,.sheet button:focus-visible,.sheet input:focus-visible{outline:2px solid #111;outline-offset:2px}
+h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
+.list{background:var(--card);border-radius:30px;padding:0 20px}
+.row{
+  display:flex;justify-content:space-between;align-items:center;
+  width:100%;border:0;background:none;font:inherit;text-align:left;color:inherit;
+  font-size:19px;line-height:1.4;padding:28px 0;border-bottom:1px solid var(--line);cursor:pointer
+}
+.row:last-of-type{border-bottom:0}
+.amt{font-size:17px;color:var(--muted);font-variant-numeric:tabular-nums}
+.amt.has{color:var(--text);font-weight:600}
+.add{
+  display:block;width:100%;border:0;background:none;font:inherit;font-size:17px;
+  color:var(--muted);padding:24px 0;text-align:left;cursor:pointer;border-top:1px solid var(--line)
+}
+.sum{background:var(--card);border-radius:30px;padding:8px 20px}
+.sum div{display:flex;justify-content:space-between;padding:24px 0;font-size:19px;border-bottom:1px solid var(--line)}
+.sum div:last-child{border-bottom:0;font-weight:700}
+.pos{color:var(--income)} .neg{color:var(--expense)}
+.month{display:flex;justify-content:space-between;align-items:center;margin:18px 8px 0;color:var(--muted);font-size:16px}
+.month button{border:0;background:var(--card);border-radius:999px;width:36px;height:36px;font-size:18px;cursor:pointer}
+.mask{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;align-items:flex-end;justify-content:center;z-index:5}
+.mask.on{display:flex}
+.sheet{background:#fff;width:100%;max-width:480px;border-radius:28px 28px 0 0;padding:24px 20px max(24px,env(safe-area-inset-bottom))}
+.sheet h3{margin:0 0 16px;font-size:19px}
+.sheet input{width:100%;font:inherit;font-size:20px;padding:14px 16px;border:1px solid #ddd;border-radius:14px;margin-bottom:12px}
+.sheet .btns{display:flex;gap:10px;margin-top:6px}
+.sheet .btns button{flex:1;font:inherit;font-size:17px;font-weight:600;padding:14px;border-radius:14px;border:0;cursor:pointer;background:var(--seg)}
+.sheet .btns .ok{background:#111;color:#fff}
+.sheet .del{background:none!important;color:var(--expense);flex:0 0 auto!important}
+@media (prefers-color-scheme:dark){
+  :root{--bg1:#2a211b;--bg2:#241c17;--card:#1f1915;--seg:#342922;--text:#f4ece4;--muted:#a49a90;--line:#352c25}
+  .seg button[aria-selected="true"]{background:#4a3c32}
+  .sheet{background:#1f1915} .sheet input{background:#2a211b;color:var(--text);border-color:#443830}
+  .sheet .btns .ok{background:#f4ece4;color:#111}
+  .month button{color:var(--text)}
+}
+.login{background:var(--card);border-radius:30px;padding:28px 20px;margin-top:26px}
+.login p{margin:0 0 16px;font-size:17px;line-height:1.5}
+.login input{width:100%;font:inherit;font-size:18px;padding:14px 16px;border:1px solid #ddd;border-radius:14px;margin-bottom:12px;background:transparent;color:var(--text)}
+.login button,.logout{font:inherit;font-size:17px;font-weight:600;padding:14px;border-radius:14px;border:0;cursor:pointer;background:#111;color:#fff;width:100%}
+.logout{background:none;color:var(--muted);font-weight:400;margin-top:18px;width:auto;padding:8px}
+.msg{margin:14px 8px 0;font-size:15px;color:var(--muted)}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+</head>
+<body>
+<div class="app">
+  <div class="seg-wrap">
+    <div class="seg" role="tablist">
+      <button role="tab" data-tab="income">收入</button>
+      <button role="tab" data-tab="expense">支出</button>
+      <button role="tab" data-tab="total">合計</button>
+    </div>
+  </div>
+
+  <div class="month">
+    <button id="prev" aria-label="上個月">‹</button>
+    <span id="monthLabel"></span>
+    <button id="next" aria-label="下個月">›</button>
+  </div>
+
+  <h2 id="title"></h2>
+  <div class="msg" id="msg" role="status"></div>
+  <div id="view"></div>
+</div>
+
+<div class="mask" id="mask">
+  <div class="sheet" role="dialog" aria-modal="true">
+    <h3 id="sheetTitle"></h3>
+    <input id="sheetInput" inputmode="decimal" placeholder="輸入金額">
+    <div class="btns">
+      <button class="del" id="sheetClear">清除</button>
+      <button id="sheetCancel">取消</button>
+      <button class="ok" id="sheetOk">儲存</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const SUPABASE_URL = "https://dstzurjbjhsvndyaelwf.supabase.co";
+const SUPABASE_KEY = "sb_publishable_OuaCnaEVIp9wgIVRzwSrbg_aYAbMcWt";
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const $ = id => document.getElementById(id);
+const fmt = n => Number(n).toLocaleString("zh-TW");
+let tab = "expense", session = null;
+let cur = new Date(); cur.setDate(1);
+let cats = [];            // {id,type,name,sort_order}
+let amounts = {};         // category_id -> amount (當月)
+let incomeTotal = 0, expenseTotal = 0;
+const ym = () => cur.getFullYear() + "-" + String(cur.getMonth()+1).padStart(2,"0");
+const monthDate = () => ym() + "-01";
+
+function setMsg(t){ $("msg").textContent = t || ""; }
+
+async function load(){
+  setMsg("");
+  const c = await sb.from("categories").select("*").order("sort_order");
+  if (c.error){ setMsg("讀取失敗：" + c.error.message); return; }
+  cats = c.data;
+  if (!cats.length) setMsg("此帳號沒有讀寫權限，或資料庫沒有項目。");
+  const e = await sb.from("entries").select("category_id,amount").eq("month", monthDate());
+  if (e.error){ setMsg("讀取失敗：" + e.error.message); return; }
+  amounts = {}; e.data.forEach(r => amounts[r.category_id] = Number(r.amount));
+  render();
+}
+const sumOf = type => cats.filter(c=>c.type===type).reduce((s,c)=>s+(amounts[c.id]||0),0);
+
+function renderLogin(){
+  $("title").textContent = "登入";
+  $("view").innerHTML = '<div class="login"><p>請使用授權的 Google 帳號登入。</p>'+
+    '<button id="googleBtn">使用 Google 登入</button></div>';
+  $("googleBtn").onclick = async () => {
+    const r = await sb.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: "select_account" } }
+    });
+    if (r.error) setMsg("登入失敗：" + r.error.message);
+  };
+}
+
+function render(){
+  $("monthLabel").textContent = cur.getFullYear()+" 年 "+(cur.getMonth()+1)+" 月";
+  document.querySelectorAll(".seg button").forEach(b=>b.setAttribute("aria-selected", b.dataset.tab===tab));
+  if (!session){ renderLogin(); return; }
+  const view = $("view"); view.innerHTML = "";
+  $("title").textContent = tab==="income" ? "收入" : tab==="expense" ? "支出" : "合計";
+
+  if (tab==="total"){
+    const i = sumOf("income"), e = sumOf("expense"), t = i-e;
+    view.innerHTML = '<div class="sum">'+
+      '<div><span>收入</span><span class="pos">'+fmt(i)+'</span></div>'+
+      '<div><span>支出</span><span class="neg">'+fmt(e)+'</span></div>'+
+      '<div><span>結餘</span><span class="'+(t<0?"neg":"pos")+'">'+fmt(t)+'</span></div></div>';
+  } else {
+    const list = document.createElement("div"); list.className = "list";
+    cats.filter(c=>c.type===tab).forEach(c=>{
+      const v = amounts[c.id];
+      const b = document.createElement("button"); b.className = "row";
+      const n = document.createElement("span"); n.textContent = c.name;
+      const a = document.createElement("span"); a.className = "amt"+(v?" has":""); a.textContent = v ? fmt(v) : "—";
+      b.append(n,a); b.onclick = () => openSheet(c);
+      list.appendChild(b);
+    });
+    const add = document.createElement("button"); add.className = "add"; add.textContent = "＋ 新增項目";
+    add.onclick = addItem; list.appendChild(add);
+    view.appendChild(list);
+  }
+  const out = document.createElement("button"); out.className = "logout";
+  out.textContent = "登出（" + (session.user.email || "") + "）";
+  out.onclick = () => sb.auth.signOut();
+  view.appendChild(out);
+}
+
+let editing = null, adding = false;
+function openSheet(c){
+  adding = false; editing = c;
+  $("sheetTitle").textContent = c.name;
+  $("sheetInput").placeholder = "輸入金額"; $("sheetInput").inputMode = "decimal";
+  $("sheetInput").value = amounts[c.id] || "";
+  $("sheetClear").style.display = "";
+  $("mask").classList.add("on"); $("sheetInput").focus();
+}
+function addItem(){
+  adding = true; editing = null;
+  $("sheetTitle").textContent = "新增" + (tab==="income" ? "收入" : "支出") + "項目";
+  $("sheetInput").placeholder = "項目名稱"; $("sheetInput").inputMode = "text";
+  $("sheetInput").value = ""; $("sheetClear").style.display = "none";
+  $("mask").classList.add("on"); $("sheetInput").focus();
+}
+function closeSheet(){ $("mask").classList.remove("on"); }
+$("sheetCancel").onclick = closeSheet;
+$("mask").onclick = e => { if (e.target.id==="mask") closeSheet(); };
+
+async function fail(r){ if (r.error){ setMsg("儲存失敗：" + r.error.message); return true; } return false; }
+
+$("sheetClear").onclick = async () => {
+  const r = await sb.from("entries").delete().eq("category_id", editing.id).eq("month", monthDate());
+  closeSheet(); if (!(await fail(r))) load();
+};
+$("sheetOk").onclick = async () => {
+  const val = $("sheetInput").value.trim(); let r;
+  if (adding){
+    if (!val) return closeSheet();
+    const max = Math.max(0, ...cats.filter(c=>c.type===tab).map(c=>c.sort_order));
+    r = await sb.from("categories").insert({ type: tab, name: val, sort_order: max+1 });
+  } else {
+    const num = parseFloat(val.replace(/,/g,""));
+    r = isNaN(num)
+      ? await sb.from("entries").delete().eq("category_id", editing.id).eq("month", monthDate())
+      : await sb.from("entries").upsert({ category_id: editing.id, month: monthDate(), amount: num, updated_at: new Date().toISOString() }, { onConflict: "category_id,month" });
+  }
+  closeSheet(); if (!(await fail(r))) load();
+};
+$("sheetInput").addEventListener("keydown", e => { if (e.key==="Enter") $("sheetOk").click(); if (e.key==="Escape") closeSheet(); });
+
+document.querySelectorAll(".seg button").forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
+$("prev").onclick = () => { cur.setMonth(cur.getMonth()-1); session ? load() : render(); };
+$("next").onclick = () => { cur.setMonth(cur.getMonth()+1); session ? load() : render(); };
+
+sb.auth.onAuthStateChange((_e, s) => { session = s; if (s) load(); else render(); });
+sb.auth.getSession().then(({data}) => { session = data.session; if (session) load(); else render(); });
+</script>
+</body>
+</html>
