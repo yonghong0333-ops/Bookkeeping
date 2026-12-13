@@ -101,6 +101,9 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
 .dategrp{display:flex;flex-direction:column;align-items:center;gap:6px}
 .wk{font-size:15px;font-weight:600;color:var(--muted)}
 .wk.off{color:var(--expense)}
+.dategrp{flex-direction:row;gap:2px;background:var(--card);border-radius:999px;padding-right:18px}
+.dategrp input{background:transparent;padding-right:6px}
+.wk{white-space:nowrap}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 </head>
@@ -281,18 +284,18 @@ $("next").onclick = () => { cur.setDate(cur.getDate()+1); if (session) load(); }
 $("datePick").onchange = e => { if (!e.target.value) return; const [y,m,d] = e.target.value.split("-").map(Number); cur = new Date(y, m-1, d); if (session) load(); };
 
 async function guard(s){
-  if (!s){ location.replace("login.html"); return; }
+  if (!s){ location.replace("/login"); return; }
   const r = await sb.rpc("is_allowed_user");
   if (r.error || r.data !== true){
     await sb.auth.signOut();
-    location.replace("login.html?denied=1");
+    location.replace("/login?denied=1");
     return;
   }
   session = s;
   document.body.classList.add("ready");
   load();
 }
-sb.auth.onAuthStateChange(ev => { if (ev === "SIGNED_OUT") location.replace("login.html"); });
+sb.auth.onAuthStateChange(ev => { if (ev === "SIGNED_OUT") location.replace("/login"); });
 sb.auth.getSession().then(({data}) => guard(data.session));
 </script>
 </body>

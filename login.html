@@ -94,7 +94,7 @@ if (new URLSearchParams(location.search).get("denied")) showErr("此 Google 帳�
 $("googleBtn").onclick = async () => {
   const r = await sb.auth.signInWithOAuth({
     provider: "google",
-    options: { redirectTo: location.origin + "/login.html", queryParams: { prompt: "select_account" } }
+    options: { redirectTo: location.origin + "/login", queryParams: { prompt: "select_account" } }
   });
   if (r.error) showErr("登入失敗：" + r.error.message);
 };
@@ -103,9 +103,9 @@ $("googleBtn").onclick = async () => {
 sb.auth.getSession().then(async ({data}) => {
   if (!data.session) return;
   const r = await sb.rpc("is_allowed_user");
-  if (!r.error && r.data === true){ location.replace("index.html"); return; }
+  if (!r.error && r.data === true){ location.replace("/"); return; }
   await sb.auth.signOut();
-  history.replaceState(null, "", "login.html");
+  history.replaceState(null, "", "/login");
   showErr("此 Google 帳號沒有使用權限，請改用授權的帳號。");
 });
 </script>
