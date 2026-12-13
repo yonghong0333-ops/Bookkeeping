@@ -47,6 +47,8 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
 .sum div:last-child{border-bottom:0;font-weight:700}
 .pos{color:var(--income)} .neg{color:var(--expense)}
 .month{display:flex;justify-content:space-between;align-items:center;margin:18px 8px 0;color:var(--muted);font-size:16px}
+.month input{font:inherit;font-size:17px;border:0;background:var(--card);color:var(--text);border-radius:999px;padding:8px 16px;text-align:center}
+.month input:focus-visible{outline:2px solid #111;outline-offset:2px}
 .month button{border:0;background:var(--card);border-radius:999px;width:36px;height:36px;font-size:18px;cursor:pointer}
 .mask{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;align-items:flex-end;justify-content:center;z-index:5}
 .mask.on{display:flex}
@@ -84,9 +86,9 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
   </div>
 
   <div class="month">
-    <button id="prev" aria-label="上個月">‹</button>
-    <span id="monthLabel"></span>
-    <button id="next" aria-label="下個月">›</button>
+    <button id="prev" aria-label="前一天">‹</button>
+    <input type="date" id="datePick" aria-label="選擇日期">
+    <button id="next" aria-label="後一天">›</button>
   </div>
 
   <h2 id="title"></h2>
@@ -114,12 +116,15 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
 const fmt = n => Number(n).toLocaleString("zh-TW");
 let tab = "expense", session = null;
-let cur = new Date(); cur.setDate(1);
+let cur = new Date();
 let cats = [];            // {id,type,name,sort_order}
-let amounts = {};         // category_id -> amount (當月)
+let amounts = {};         // category_id -> amount (當日)
+let monthAmounts = {};    // category_id -> 當月累計
 let incomeTotal = 0, expenseTotal = 0;
-const ym = () => cur.getFullYear() + "-" + String(cur.getMonth()+1).padStart(2,"0");
-const monthDate = () => ym() + "-01";
+const p2 = n => String(n).padStart(2,"0");
+const dayStr = () => cur.getFullYear()+"-"+p2(cur.getMonth()+1)+"-"+p2(cur.getDate());
+const monthStart = () => cur.getFullYear()+"-"+p2(cur.getMonth()+1)+"-01";
+const monthEnd = () => { const d = new Date(cur.getFullYear(), cur.getMonth()+1, 0); return d.getFullYear()+"-"+p2(d.getMonth()+1)+"-"+p2(d.getDate()); };
 
 function setMsg(t){ $("msg").textContent = t || ""; }
 
@@ -129,26 +134,33 @@ async function load(){
   if (c.error){ setMsg("讀取失敗：" + c.error.message); return; }
   cats = c.data;
   if (!cats.length) setMsg("此帳號沒有讀寫權限，或資料庫沒有項目。");
-  const e = await sb.from("entries").select("category_id,amount").eq("month", monthDate());
+  const e = await sb.from("entries").select("category_id,amount,entry_date").gte("entry_date", monthStart()).lte("entry_date", monthEnd());
   if (e.error){ setMsg("讀取失敗：" + e.error.message); return; }
-  amounts = {}; e.data.forEach(r => amounts[r.category_id] = Number(r.amount));
+  amounts = {}; monthAmounts = {};
+  e.data.forEach(r => {
+    const v = Number(r.amount);
+    monthAmounts[r.category_id] = (monthAmounts[r.category_id]||0) + v;
+    if (r.entry_date === dayStr()) amounts[r.category_id] = v;
+  });
   render();
 }
-const sumOf = type => cats.filter(c=>c.type===type).reduce((s,c)=>s+(amounts[c.id]||0),0);
+const sumOf = (type, src=amounts) => cats.filter(c=>c.type===type).reduce((s,c)=>s+(src[c.id]||0),0);
 
 function render(){
-  $("monthLabel").textContent = cur.getFullYear()+" 年 "+(cur.getMonth()+1)+" 月";
+  $("datePick").value = dayStr();
   document.querySelectorAll(".seg button").forEach(b=>b.setAttribute("aria-selected", b.dataset.tab===tab));
   if (!session) return;
   const view = $("view"); view.innerHTML = "";
   $("title").textContent = tab==="income" ? "收入" : tab==="expense" ? "支出" : "合計";
 
   if (tab==="total"){
-    const i = sumOf("income"), e = sumOf("expense"), t = i-e;
-    view.innerHTML = '<div class="sum">'+
+    const box = (src) => { const i = sumOf("income",src), e = sumOf("expense",src), t = i-e;
+      return '<div class="sum">'+
       '<div><span>收入</span><span class="pos">'+fmt(i)+'</span></div>'+
       '<div><span>支出</span><span class="neg">'+fmt(e)+'</span></div>'+
-      '<div><span>結餘</span><span class="'+(t<0?"neg":"pos")+'">'+fmt(t)+'</span></div></div>';
+      '<div><span>結餘</span><span class="'+(t<0?"neg":"pos")+'">'+fmt(t)+'</span></div></div>'; };
+    $("title").textContent = "當日合計";
+    view.innerHTML = box(amounts) + '<h2>' + (cur.getMonth()+1) + ' 月累計</h2>' + box(monthAmounts);
   } else {
     const list = document.createElement("div"); list.className = "list";
     cats.filter(c=>c.type===tab).forEach(c=>{
@@ -192,7 +204,7 @@ $("mask").onclick = e => { if (e.target.id==="mask") closeSheet(); };
 async function fail(r){ if (r.error){ setMsg("儲存失敗：" + r.error.message); return true; } return false; }
 
 $("sheetClear").onclick = async () => {
-  const r = await sb.from("entries").delete().eq("category_id", editing.id).eq("month", monthDate());
+  const r = await sb.from("entries").delete().eq("category_id", editing.id).eq("entry_date", dayStr());
   closeSheet(); if (!(await fail(r))) load();
 };
 $("sheetOk").onclick = async () => {
@@ -204,16 +216,17 @@ $("sheetOk").onclick = async () => {
   } else {
     const num = parseFloat(val.replace(/,/g,""));
     r = isNaN(num)
-      ? await sb.from("entries").delete().eq("category_id", editing.id).eq("month", monthDate())
-      : await sb.from("entries").upsert({ category_id: editing.id, month: monthDate(), amount: num, updated_at: new Date().toISOString() }, { onConflict: "category_id,month" });
+      ? await sb.from("entries").delete().eq("category_id", editing.id).eq("entry_date", dayStr())
+      : await sb.from("entries").upsert({ category_id: editing.id, entry_date: dayStr(), amount: num, updated_at: new Date().toISOString() }, { onConflict: "category_id,entry_date" });
   }
   closeSheet(); if (!(await fail(r))) load();
 };
 $("sheetInput").addEventListener("keydown", e => { if (e.key==="Enter") $("sheetOk").click(); if (e.key==="Escape") closeSheet(); });
 
 document.querySelectorAll(".seg button").forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
-$("prev").onclick = () => { cur.setMonth(cur.getMonth()-1); if (session) load(); };
-$("next").onclick = () => { cur.setMonth(cur.getMonth()+1); if (session) load(); };
+$("prev").onclick = () => { cur.setDate(cur.getDate()-1); if (session) load(); };
+$("next").onclick = () => { cur.setDate(cur.getDate()+1); if (session) load(); };
+$("datePick").onchange = e => { if (!e.target.value) return; const [y,m,d] = e.target.value.split("-").map(Number); cur = new Date(y, m-1, d); if (session) load(); };
 
 async function guard(s){
   if (!s){ location.replace("login.html"); return; }
