@@ -98,6 +98,9 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
 .who{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:15px}
 .acct .logout{flex:none;width:auto;margin:0;padding:10px 24px;border-radius:999px;background:var(--card);color:var(--text);font-weight:600;font-size:16px;border:1px solid var(--line)}
 .acct .logout:focus-visible{outline:2px solid #111;outline-offset:2px}
+.dategrp{display:flex;flex-direction:column;align-items:center;gap:6px}
+.wk{font-size:15px;font-weight:600;color:var(--muted)}
+.wk.off{color:var(--expense)}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 </head>
@@ -113,7 +116,7 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
 
   <div class="month">
     <button id="prev" aria-label="前一天">‹</button>
-    <input type="date" id="datePick" aria-label="選擇日期">
+    <div class="dategrp"><input type="date" id="datePick" aria-label="選擇日期"><span class="wk" id="wk" aria-live="polite"></span></div>
     <button id="next" aria-label="後一天">›</button>
   </div>
 
@@ -178,6 +181,9 @@ const sumOf = (type, src=amounts) => cats.filter(c=>c.type===type).reduce((s,c)=
 
 function render(){
   $("datePick").value = dayStr();
+  const wd = cur.getDay();
+  $("wk").textContent = "週" + "日一二三四五六"[wd];
+  $("wk").classList.toggle("off", wd === 0 || wd === 6);
   document.querySelectorAll(".seg button").forEach(b=>b.setAttribute("aria-selected", b.dataset.tab===tab));
   if (!session) return;
   const view = $("view"); view.innerHTML = "";
