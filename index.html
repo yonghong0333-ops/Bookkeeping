@@ -107,6 +107,11 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
 .dates{margin:-4px 0 12px}
 .dates p{margin:0 0 8px;font-size:14px;color:var(--muted);line-height:1.5}
 .datebtn{font:inherit;font-size:16px;font-weight:600;padding:8px 16px;margin:0 8px 8px 0;border-radius:999px;border:1px solid var(--line);background:var(--seg);color:var(--text);cursor:pointer}
+.delitem{display:block;width:100%;margin-top:14px;background:none;border:0;color:var(--expense);font:inherit;font-size:16px;font-weight:600;padding:10px;cursor:pointer}
+.delitem:focus-visible,.sheet .btns .danger:focus-visible{outline:2px solid #111;outline-offset:2px}
+.confirm p{font-size:16px;line-height:1.6;margin:0 0 16px}
+.sheet .btns .danger{background:var(--expense);color:#fff}
+[hidden]{display:none!important}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 </head>
@@ -137,10 +142,18 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
     <p class="hint" id="sheetHint"></p>
     <div class="dates" id="sheetDates"></div>
     <input id="sheetInput" inputmode="decimal" placeholder="輸入金額">
-    <div class="btns">
+    <div class="btns" id="sheetBtns">
       <button class="del" id="sheetClear">清除</button>
       <button id="sheetCancel">取消</button>
       <button class="ok" id="sheetOk">儲存</button>
+    </div>
+    <button type="button" class="delitem" id="sheetDelItem">刪除此項目</button>
+    <div class="confirm" id="sheetConfirm" hidden>
+      <p id="confirmText"></p>
+      <div class="btns">
+        <button type="button" id="confirmCancel">取消</button>
+        <button type="button" class="danger" id="confirmOk">確定刪除</button>
+      </div>
     </div>
   </div>
 </div>
@@ -262,6 +275,7 @@ function openSheet(c){
       box.appendChild(b);
     });
   }
+  setConfirm(false); $("sheetDelItem").hidden = false;
   $("mask").classList.add("on"); $("sheetInput").focus();
 }
 function addItem(){
@@ -269,10 +283,26 @@ function addItem(){
   $("sheetTitle").textContent = "新增" + (tab==="income" ? "收入" : "支出") + "項目";
   $("sheetInput").placeholder = "項目名稱"; $("sheetInput").inputMode = "text";
   $("sheetInput").value = ""; $("sheetHint").textContent = ""; $("sheetDates").innerHTML = ""; $("sheetClear").style.display = "none";
+  setConfirm(false); $("sheetDelItem").hidden = true;
   $("mask").classList.add("on"); $("sheetInput").focus();
 }
-function closeSheet(){ $("mask").classList.remove("on"); }
+function setConfirm(on){
+  ["sheetHint","sheetDates","sheetInput","sheetBtns","sheetDelItem"].forEach(id => { $(id).hidden = on; });
+  $("sheetConfirm").hidden = !on;
+}
+function closeSheet(){ $("mask").classList.remove("on"); setConfirm(false); }
 $("sheetCancel").onclick = closeSheet;
+$("sheetDelItem").onclick = () => {
+  $("confirmText").textContent = "確定要刪除「" + editing.name + "」嗎？這個項目所有日期的紀錄都會一起刪除，無法復原。";
+  setConfirm(true);
+};
+$("confirmCancel").onclick = () => setConfirm(false);
+$("confirmOk").onclick = async () => {
+  const id = editing.id;
+  const r = await sb.from("categories").delete().eq("id", id);
+  closeSheet();
+  if (!(await fail(r))) load();
+};
 $("mask").onclick = e => { if (e.target.id==="mask") closeSheet(); };
 
 async function fail(r){ if (r.error){ setMsg("儲存失敗：" + r.error.message); return true; } return false; }
