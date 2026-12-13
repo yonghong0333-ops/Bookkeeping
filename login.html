@@ -2,6 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="UTF-8">
+<meta name="color-scheme" content="light">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>登入｜記帳</title>
 <style>
@@ -10,6 +11,7 @@
   --text:#111; --muted:#8a8178; --line:#ececec; --accent:#111;
   --income:#2e7d4f; --expense:#c2452d;
 }
+:root{color-scheme:light}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;min-height:100%}
 body{
@@ -57,13 +59,6 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
 .sheet .btns button{flex:1;font:inherit;font-size:17px;font-weight:600;padding:14px;border-radius:14px;border:0;cursor:pointer;background:var(--seg)}
 .sheet .btns .ok{background:#111;color:#fff}
 .sheet .del{background:none!important;color:var(--expense);flex:0 0 auto!important}
-@media (prefers-color-scheme:dark){
-  :root{--bg1:#2a211b;--bg2:#241c17;--card:#1f1915;--seg:#342922;--text:#f4ece4;--muted:#a49a90;--line:#352c25}
-  .seg button[aria-selected="true"]{background:#4a3c32}
-  .sheet{background:#1f1915} .sheet input{background:#2a211b;color:var(--text);border-color:#443830}
-  .sheet .btns .ok{background:#f4ece4;color:#111}
-  .month button{color:var(--text)}
-}
 .login{background:var(--card);border-radius:30px;padding:28px 20px;margin-top:26px}
 .login p{margin:0 0 16px;font-size:17px;line-height:1.5}
 .login input{width:100%;font:inherit;font-size:18px;padding:14px 16px;border:1px solid #ddd;border-radius:14px;margin-bottom:12px;background:transparent;color:var(--text)}
