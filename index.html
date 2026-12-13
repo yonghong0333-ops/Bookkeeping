@@ -19,6 +19,7 @@ body{
   padding:max(16px,env(safe-area-inset-top)) 16px max(32px,env(safe-area-inset-bottom));
 }
 .app{max-width:480px;margin:0 auto}
+body:not(.ready) .app{visibility:hidden}
 .seg-wrap{background:var(--card);border-radius:28px;padding:14px 16px}
 .seg{display:grid;grid-template-columns:repeat(3,1fr);background:var(--seg);border-radius:999px;padding:4px;gap:4px}
 .seg button{
@@ -135,23 +136,10 @@ async function load(){
 }
 const sumOf = type => cats.filter(c=>c.type===type).reduce((s,c)=>s+(amounts[c.id]||0),0);
 
-function renderLogin(){
-  $("title").textContent = "登入";
-  $("view").innerHTML = '<div class="login"><p>請使用授權的 Google 帳號登入。</p>'+
-    '<button id="googleBtn">使用 Google 登入</button></div>';
-  $("googleBtn").onclick = async () => {
-    const r = await sb.auth.signInWithOAuth({
-      provider: "google",
-      options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: "select_account" } }
-    });
-    if (r.error) setMsg("登入失敗：" + r.error.message);
-  };
-}
-
 function render(){
   $("monthLabel").textContent = cur.getFullYear()+" 年 "+(cur.getMonth()+1)+" 月";
   document.querySelectorAll(".seg button").forEach(b=>b.setAttribute("aria-selected", b.dataset.tab===tab));
-  if (!session){ renderLogin(); return; }
+  if (!session) return;
   const view = $("view"); view.innerHTML = "";
   $("title").textContent = tab==="income" ? "收入" : tab==="expense" ? "支出" : "合計";
 
@@ -224,11 +212,23 @@ $("sheetOk").onclick = async () => {
 $("sheetInput").addEventListener("keydown", e => { if (e.key==="Enter") $("sheetOk").click(); if (e.key==="Escape") closeSheet(); });
 
 document.querySelectorAll(".seg button").forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
-$("prev").onclick = () => { cur.setMonth(cur.getMonth()-1); session ? load() : render(); };
-$("next").onclick = () => { cur.setMonth(cur.getMonth()+1); session ? load() : render(); };
+$("prev").onclick = () => { cur.setMonth(cur.getMonth()-1); if (session) load(); };
+$("next").onclick = () => { cur.setMonth(cur.getMonth()+1); if (session) load(); };
 
-sb.auth.onAuthStateChange((_e, s) => { session = s; if (s) load(); else render(); });
-sb.auth.getSession().then(({data}) => { session = data.session; if (session) load(); else render(); });
+async function guard(s){
+  if (!s){ location.replace("login.html"); return; }
+  const r = await sb.rpc("is_allowed_user");
+  if (r.error || r.data !== true){
+    await sb.auth.signOut();
+    location.replace("login.html?denied=1");
+    return;
+  }
+  session = s;
+  document.body.classList.add("ready");
+  load();
+}
+sb.auth.onAuthStateChange(ev => { if (ev === "SIGNED_OUT") location.replace("login.html"); });
+sb.auth.getSession().then(({data}) => guard(data.session));
 </script>
 </body>
 </html>
