@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>記帳</title>
 <style>
+html,body{overflow-x:hidden}
 :root{
   --bg1:#fdf1e6; --bg2:#fbe9dc; --card:#ffffff; --seg:#ececec;
   --text:#111; --muted:#8a8178; --line:#ececec; --accent:#111;
@@ -179,6 +180,14 @@ const dayStr = () => cur.getFullYear()+"-"+p2(cur.getMonth()+1)+"-"+p2(cur.getDa
 const monthStart = () => cur.getFullYear()+"-"+p2(cur.getMonth()+1)+"-01";
 const monthEnd = () => { const d = new Date(cur.getFullYear(), cur.getMonth()+1, 0); return d.getFullYear()+"-"+p2(d.getMonth()+1)+"-"+p2(d.getDate()); };
 
+let slide = 0; // 換日期方向：-1 往前、1 往後、0 不播動畫
+function playSlide(){
+  const dir = slide; slide = 0;
+  if (!dir || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  $("view").animate(
+    [{ opacity: 0, transform: "translateX(" + dir * 40 + "px)" }, { opacity: 1, transform: "none" }],
+    { duration: 280, easing: "cubic-bezier(.2,.7,.3,1)" });
+}
 function setMsg(t){ $("msg").textContent = t || ""; }
 
 async function load(){
@@ -198,6 +207,7 @@ async function load(){
     if (r.entry_date === dayStr()){ rawAmounts[c.id] = v; amounts[c.id] = n; }
   });
   render();
+  playSlide();
 }
 const sumOf = (type, src=amounts) => cats.filter(c=>c.type===type).reduce((s,c)=>s+(src[c.id]||0),0);
 
@@ -328,12 +338,17 @@ $("sheetOk").onclick = async () => {
 $("sheetInput").addEventListener("keydown", e => { if (e.key==="Enter") $("sheetOk").click(); if (e.key==="Escape") closeSheet(); });
 
 document.querySelectorAll(".seg button").forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
-$("prev").onclick = () => { cur.setDate(cur.getDate()-1); if (session) load(); };
-$("next").onclick = () => { cur.setDate(cur.getDate()+1); if (session) load(); };
-$("datePick").onchange = e => { if (!e.target.value) return; const [y,m,d] = e.target.value.split("-").map(Number); cur = new Date(y, m-1, d); if (session) load(); };
+$("prev").onclick = () => { cur.setDate(cur.getDate()-1); slide = -1; if (session) load(); };
+$("next").onclick = () => { cur.setDate(cur.getDate()+1); slide = 1; if (session) load(); };
+$("datePick").onchange = e => { if (!e.target.value) return; const [y,m,d] = e.target.value.split("-").map(Number); const next = new Date(y, m-1, d); slide = Math.sign(next - new Date(cur.getFullYear(), cur.getMonth(), cur.getDate())); cur = next; if (session) load(); };
 
 async function guard(s){
-  if (!s){ location.replace("/login"); return; }
+  if (!s){
+    // 保留 Google / Supabase 回傳的錯誤，讓登入頁顯示
+    const err = /error_description=/.test(location.search + location.hash);
+    location.replace("/login" + (err ? location.search + location.hash : ""));
+    return;
+  }
   const r = await sb.rpc("is_allowed_user");
   if (r.error || r.data !== true){
     await sb.auth.signOut();
