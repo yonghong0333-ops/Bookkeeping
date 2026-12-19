@@ -127,6 +127,11 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
 .wipe:focus-visible{outline:2px solid #111;outline-offset:2px}
 .sheet .opt{display:block;width:100%;text-align:left;font:inherit;font-size:17px;font-weight:600;color:var(--text);background:var(--seg);border:0;border-radius:14px;padding:14px 16px;margin-bottom:10px;cursor:pointer}
 .sheet #wipeAll{color:var(--expense)}
+.entries{margin:0 0 12px;max-height:34vh;overflow-y:auto}
+.entry{display:flex;justify-content:space-between;align-items:center;width:100%;font:inherit;font-size:17px;padding:12px 14px;margin-bottom:8px;border:1px solid var(--line);border-radius:14px;background:var(--seg);color:var(--text);cursor:pointer;text-align:left;font-variant-numeric:tabular-nums}
+.entry[aria-pressed="true"]{border-color:#111;background:#fff}
+.entry small{color:var(--muted);font-size:14px}
+.entrysum{display:flex;justify-content:space-between;font-size:16px;font-weight:700;padding:6px 4px 0}
 .sheet .opt small{display:block;font-size:14px;font-weight:400;color:var(--muted);margin-top:4px;line-height:1.5}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
@@ -157,6 +162,7 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
     <h3 id="sheetTitle"></h3>
     <p class="hint" id="sheetHint"></p>
     <div class="dates" id="sheetDates"></div>
+    <div class="entries" id="sheetEntries"></div>
     <input id="sheetInput" inputmode="decimal" placeholder="輸入金額">
     <div class="btns" id="sheetBtns">
       <button class="del" id="sheetClear">清除</button>
@@ -202,7 +208,8 @@ let cats = [];            // {id,type,name,sort_order}
 let amounts = {};         // category_id -> amount (當日)
 let monthAmounts = {};    // category_id -> 當月累計（已扣手續費）
 let rawAmounts = {};
-let monthRows = {};       // category_id -> [{d, v}] 當月有紀錄的日期      // category_id -> 當日輸入的原始金額
+let monthRows = {};       // category_id -> [{d, v}] 當月有紀錄的日期
+let dayEntries = {};      // category_id -> [{id, v}] 當日每一筆原始金額（可多筆）
 const net = (c, v) => Math.round(v * (100 - Number(c.fee_percent||0))) / 100;
 let incomeTotal = 0, expenseTotal = 0;
 const p2 = n => String(n).padStart(2,"0");
@@ -226,15 +233,19 @@ async function load(){
   if (c.error){ setMsg("讀取失敗：" + c.error.message); return; }
   cats = c.data;
   if (!cats.length) setMsg("目前沒有任何項目。");
-  const e = await sb.from("entries").select("category_id,amount,entry_date").gte("entry_date", monthStart()).lte("entry_date", monthEnd());
+  const e = await sb.from("entries").select("id,category_id,amount,entry_date").gte("entry_date", monthStart()).lte("entry_date", monthEnd()).order("id");
   if (e.error){ setMsg("讀取失敗：" + e.error.message); return; }
-  amounts = {}; monthAmounts = {}; rawAmounts = {}; monthRows = {};
+  amounts = {}; monthAmounts = {}; rawAmounts = {}; monthRows = {}; dayEntries = {};
   e.data.forEach(r => {
     const c = cats.find(x => x.id === r.category_id); if (!c) return;
     const v = Number(r.amount), n = net(c, v);
     (monthRows[c.id] = monthRows[c.id] || []).push({ d: r.entry_date, v });
     monthAmounts[c.id] = Math.round(((monthAmounts[c.id]||0) + n) * 100) / 100;
-    if (r.entry_date === dayStr()){ rawAmounts[c.id] = v; amounts[c.id] = n; }
+    if (r.entry_date === dayStr()){
+      (dayEntries[c.id] = dayEntries[c.id] || []).push({ id: r.id, v });
+      rawAmounts[c.id] = Math.round(((rawAmounts[c.id]||0) + v) * 100) / 100;
+      amounts[c.id] = Math.round(((amounts[c.id]||0) + n) * 100) / 100;
+    }
   });
   render();
   playSlide();
@@ -361,40 +372,72 @@ function saveOrder(list){
   }).catch(() => setMsg("順序沒有存成功，請檢查網路後再試。"));
 }
 
-let editing = null, adding = false;
+let editing = null, adding = false, editEntry = null;   // editEntry：正在修改的那一筆 id（null 表示新增一筆）
 function openSheet(c){
-  adding = false; editing = c;
+  adding = false; editing = c; editEntry = null;
   $("sheetTitle").textContent = c.name;
   $("sheetInput").placeholder = "輸入金額"; $("sheetInput").inputMode = "decimal";
-  $("sheetInput").value = rawAmounts[c.id] || "";
   $("sheetHint").textContent = Number(c.fee_percent) > 0 ? "輸入收款金額，系統自動扣 " + Number(c.fee_percent) + "%" : "";
-  $("sheetClear").style.display = rawAmounts[c.id] ? "" : "none";
-  const box = $("sheetDates"); box.innerHTML = "";
-  const others = (monthRows[c.id] || []).filter(x => x.d !== dayStr());
-  if (!rawAmounts[c.id] && others.length){
-    const p = document.createElement("p"); p.textContent = "這一天沒有紀錄。這個月其他日期有紀錄，點日期跳過去修改或清除：";
-    box.appendChild(p);
-    others.forEach(x => {
-      const b = document.createElement("button"); b.type = "button"; b.className = "datebtn";
-      const [yy, mm, dd] = x.d.split("-").map(Number);
-      b.textContent = mm + "/" + dd + "　" + fmt(x.v);
-      b.onclick = async () => { cur = new Date(yy, mm-1, dd); closeSheet(); await load(); const nc = cats.find(z => z.id === c.id); if (nc) openSheet(nc); };
-      box.appendChild(b);
-    });
-  }
   setConfirm(false); $("sheetDelItem").hidden = false;
+  refreshSheet();
   $("mask").classList.add("on"); $("sheetInput").focus();
 }
+// 依目前資料重畫當日明細：同一天同一項目可以記很多筆，合計自動加總
+function refreshSheet(){
+  if (!editing) return;
+  const c = cats.find(z => z.id === editing.id) || editing; editing = c;
+  const list = dayEntries[c.id] || [];
+  if (editEntry !== null && !list.some(x => x.id === editEntry)) editEntry = null;
+  const sel = list.find(x => x.id === editEntry);
+  $("sheetInput").value = sel ? sel.v : "";
+  $("sheetOk").textContent = sel ? "更新" : "新增";
+  $("sheetCancel").textContent = "完成";
+  $("sheetClear").textContent = "刪除此筆";
+  $("sheetClear").style.display = sel ? "" : "none";
+  const box = $("sheetEntries"); box.innerHTML = "";
+  list.forEach((x, i) => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "entry";
+    b.setAttribute("aria-pressed", x.id === editEntry);
+    const l = document.createElement("span"); l.textContent = "第 " + (i+1) + " 筆";
+    const r = document.createElement("span"); r.textContent = fmt(x.v);
+    if (Number(c.fee_percent) > 0){ const s = document.createElement("small"); s.textContent = "　實收 " + fmt(net(c, x.v)); r.appendChild(s); }
+    b.append(l, r);
+    b.onclick = () => { editEntry = x.id === editEntry ? null : x.id; refreshSheet(); $("sheetInput").focus(); };
+    box.appendChild(b);
+  });
+  if (list.length){
+    const t = document.createElement("div"); t.className = "entrysum";
+    const a = document.createElement("span"); a.textContent = "當日合計（" + list.length + " 筆）";
+    const z = document.createElement("span"); z.textContent = fmt(amounts[c.id] || 0);
+    t.append(a, z); box.appendChild(t);
+  }
+  const dates = $("sheetDates"); dates.innerHTML = "";
+  const byDate = {};
+  (monthRows[c.id] || []).filter(x => x.d !== dayStr()).forEach(x => { byDate[x.d] = Math.round(((byDate[x.d]||0) + x.v) * 100) / 100; });
+  const others = Object.keys(byDate).sort();
+  if (!list.length && others.length){
+    const p = document.createElement("p"); p.textContent = "這一天沒有紀錄。這個月其他日期有紀錄，點日期跳過去修改或刪除：";
+    dates.appendChild(p);
+    others.forEach(d => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "datebtn";
+      const [yy, mm, dd] = d.split("-").map(Number);
+      b.textContent = mm + "/" + dd + "　" + fmt(byDate[d]);
+      b.onclick = async () => { cur = new Date(yy, mm-1, dd); closeSheet(); await load(); const nc = cats.find(z => z.id === c.id); if (nc) openSheet(nc); };
+      dates.appendChild(b);
+    });
+  }
+}
 function addItem(){
-  adding = true; editing = null;
+  adding = true; editing = null; editEntry = null;
   $("sheetTitle").textContent = "新增" + (tab==="income" ? "收入" : "支出") + "項目";
   $("sheetInput").placeholder = "項目名稱"; $("sheetInput").inputMode = "text";
-  $("sheetInput").value = ""; $("sheetHint").textContent = ""; $("sheetDates").innerHTML = ""; $("sheetClear").style.display = "none";
+  $("sheetInput").value = ""; $("sheetHint").textContent = ""; $("sheetDates").innerHTML = ""; $("sheetEntries").innerHTML = "";
+  $("sheetClear").style.display = "none"; $("sheetOk").textContent = "儲存"; $("sheetCancel").textContent = "取消";
   setConfirm(false); $("sheetDelItem").hidden = true;
   $("mask").classList.add("on"); $("sheetInput").focus();
 }
 function setConfirm(on){
-  ["sheetHint","sheetDates","sheetInput","sheetBtns","sheetDelItem"].forEach(id => { $(id).hidden = on; });
+  ["sheetHint","sheetDates","sheetEntries","sheetInput","sheetBtns","sheetDelItem"].forEach(id => { $(id).hidden = on; });
   $("sheetConfirm").hidden = !on;
 }
 function closeSheet(){ $("mask").classList.remove("on"); setConfirm(false); }
@@ -414,9 +457,12 @@ $("mask").onclick = e => { if (e.target.id==="mask") closeSheet(); };
 
 async function fail(r){ if (r.error){ setMsg("儲存失敗：" + r.error.message); return true; } return false; }
 
+// 刪除正在修改的那一筆（只刪這一筆，不影響同一天的其他筆）
 $("sheetClear").onclick = async () => {
-  const r = await sb.from("entries").delete().eq("category_id", editing.id).eq("entry_date", dayStr());
-  closeSheet(); if (!(await fail(r))) load();
+  if (editEntry === null) return;
+  const r = await sb.from("entries").delete().eq("id", editEntry);
+  editEntry = null;
+  if (!(await fail(r))){ await load(); refreshSheet(); $("sheetInput").focus(); }
 };
 $("sheetOk").onclick = async () => {
   const val = $("sheetInput").value.trim(); let r;
@@ -424,13 +470,18 @@ $("sheetOk").onclick = async () => {
     if (!val) return closeSheet();
     const max = Math.max(0, ...cats.filter(c=>c.type===tab).map(c=>c.sort_order));
     r = await sb.from("categories").insert({ type: tab, name: val, sort_order: max+1 });
-  } else {
-    const num = parseFloat(val.replace(/,/g,""));
-    r = isNaN(num)
-      ? await sb.from("entries").delete().eq("category_id", editing.id).eq("entry_date", dayStr())
-      : await sb.from("entries").upsert({ category_id: editing.id, entry_date: dayStr(), amount: num, updated_at: new Date().toISOString() }, { onConflict: "category_id,entry_date" });
+    closeSheet(); if (!(await fail(r))) load();
+    return;
   }
-  closeSheet(); if (!(await fail(r))) load();
+  const num = parseFloat(val.replace(/,/g,""));
+  if (isNaN(num)) return;   // 沒輸入金額就不動作；要刪除請點該筆後按「刪除此筆」
+  const now = new Date().toISOString();
+  r = editEntry !== null
+    ? await sb.from("entries").update({ amount: num, updated_at: now }).eq("id", editEntry).select()
+    : await sb.from("entries").insert({ category_id: editing.id, entry_date: dayStr(), amount: num, updated_at: now });
+  if (!r.error && editEntry !== null && !r.data.length) r = { error: { message: "資料庫不允許修改這筆紀錄。" } };
+  editEntry = null;
+  if (!(await fail(r))){ await load(); refreshSheet(); $("sheetInput").focus(); }   // 存完不關閉，可以接著再記下一筆
 };
 $("sheetInput").addEventListener("keydown", e => { if (e.key==="Enter") $("sheetOk").click(); if (e.key==="Escape") closeSheet(); });
 
