@@ -27,3 +27,6 @@ begin
     execute format('create policy "allowed users full access" on public.%I for all to authenticated using (public.is_allowed_user()) with check (public.is_allowed_user())', t);
   end loop;
 end $$;
+
+-- 品項分類
+alter table public.purchase_items add column if not exists category text not null default '其它';

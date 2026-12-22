@@ -145,6 +145,12 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
 .qstep input{width:72px;font:inherit;font-size:20px;text-align:center;border:1px solid #ddd;border-radius:14px;background:#fff;color:var(--text);padding:0 4px}
 .prow2{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:8px;align-items:start}
 .prow2 button{border:0;background:none;color:var(--expense);font:inherit;font-size:15px;padding:14px 4px;cursor:pointer}
+.cats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:12px}
+.cats button{border:0;border-radius:14px;background:var(--card);color:var(--text);font:inherit;font-size:15px;font-weight:600;padding:11px 0;cursor:pointer;white-space:nowrap;transition:background-color .2s ease,transform .12s ease}
+.cats button[aria-pressed="true"]{background:#111;color:#fff}
+.cats button:active{transform:scale(.94)}
+.grp{font-size:14px;font-weight:700;color:var(--muted);padding:18px 0 0}
+.prow2 select{grid-column:1/-1;font:inherit;font-size:16px;padding:10px 12px;margin:-4px 0 16px;border:1px solid #ddd;border-radius:14px;background:#fff;color:var(--text)}
 #iMask{z-index:6}
 .psheet .add{border-top:0;padding:8px 4px 16px}
 .perr{color:var(--expense);font-size:15px;margin:0 0 10px}
@@ -379,6 +385,11 @@ function render(){
 }
 
 // 進貨：品項直接列出，填當日數量就自動儲存
+const CATS = ["其它","油品","輪胎","引擎","電裝","煞車","車體","驅動系統","轉向系統","工資","其它耗材"];
+const ALL = "全部類別";
+let gcat = ALL;            // 目前顯示的分類
+const catOf = g => CATS.includes(g.category) ? g.category : "其它";
+const inCat = () => goods.filter(g => gcat === ALL || catOf(g) === gcat);
 const round2 = n => Math.round(n * 100) / 100;
 const toNum = v => v.trim() === "" ? NaN : Number(v.replace(/,/g, "").trim());
 let qsaving = Promise.resolve();
@@ -393,12 +404,23 @@ function renderPurchases(view){
     sum.innerHTML = '<div><span>當日進貨金額</span><span>' + total(qtys.filter(x => x.entry_date === dayStr())) + '</span></div><div><span>' + (cur.getMonth()+1) + ' 月累計</span><span>' + total(qtys) + '</span></div>';
     sum.hidden = !goods.some(g => Number(g.price)) && !qtys.some(x => Number(x.price));   // 沒設單價就不顯示金額
   };
-  goods.forEach(g => list.appendChild(qtyRow(g, refreshSum)));
-  const add = document.createElement("button"); add.type = "button"; add.className = "add"; add.textContent = goods.length ? "＋ 新增／管理品項" : "＋ 新增品項";
+  const chips = document.createElement("div"); chips.className = "cats";
+  CATS.concat(ALL).forEach(name => {
+    const b = document.createElement("button"); b.type = "button"; b.textContent = name; b.setAttribute("aria-pressed", name === gcat);
+    b.onclick = () => { if (name === gcat) return; gcat = name; render(); animIn(document.querySelector("#view .list")); };
+    chips.appendChild(b);
+  });
+  (gcat === ALL ? CATS : [gcat]).forEach(name => {
+    const items = goods.filter(g => catOf(g) === name);
+    if (items.length && gcat === ALL){ const h = document.createElement("div"); h.className = "grp"; h.textContent = name; list.appendChild(h); }
+    items.forEach(g => list.appendChild(qtyRow(g, refreshSum)));
+  });
+  if (!inCat().length){ const empty = document.createElement("div"); empty.className = "grp"; empty.textContent = "這個分類還沒有品項。"; list.appendChild(empty); }
+  const add = document.createElement("button"); add.type = "button"; add.className = "add"; add.textContent = inCat().length ? "＋ 新增／管理品項" : "＋ 新增品項";
   add.onclick = openGoods;
   list.appendChild(add);
   refreshSum();
-  view.append(list, sum);
+  view.append(chips, list, sum);
 }
 function qtyRow(g, changed){
   const date = dayStr();
@@ -455,33 +477,37 @@ function addGoodRow(g){
   const nm = document.createElement("input"); nm.className = "nm"; nm.placeholder = "品名"; nm.setAttribute("aria-label", "品名"); nm.value = g ? g.name : "";
   const pr = document.createElement("input"); pr.className = "pr"; pr.placeholder = "單價"; pr.setAttribute("aria-label", "單價"); pr.inputMode = "decimal"; pr.value = g && Number(g.price) ? g.price : "";
   const rm = document.createElement("button"); rm.type = "button"; rm.textContent = "移除"; rm.onclick = () => animOut(row);
-  row.append(nm, pr, rm);
+  const sel = document.createElement("select"); sel.setAttribute("aria-label", "分類");
+  CATS.forEach(name => sel.add(new Option(name, name)));
+  sel.value = g ? catOf(g) : gcat === ALL ? "其它" : gcat;
+  row.append(nm, pr, rm, sel);
   $("iRows").appendChild(row);
 }
 function openGoods(){
-  goodsBefore = goods.slice();
+  goodsBefore = inCat().slice();   // 只編輯目前分類，其他分類不受影響
   $("iRows").innerHTML = ""; $("iErr").textContent = "";
-  goods.forEach(addGoodRow);
-  addGoodRow(); addGoodRow(); if (!goods.length) addGoodRow();
+  $("iTitle").textContent = gcat === ALL ? "進貨品項" : "進貨品項：" + gcat;
+  goodsBefore.forEach(addGoodRow);
+  addGoodRow(); addGoodRow(); if (!goodsBefore.length) addGoodRow();
   $("iMask").classList.add("on"); $("iMask").firstElementChild.scrollTop = 0;
 }
 function closeGoods(){ if (!goodsBusy) $("iMask").classList.remove("on"); }
 async function saveGoods(){
-  const rows = [...$("iRows").children].filter(r => !r.classList.contains("gone")).map(r => ({ id: r.dataset.id, name: r.querySelector(".nm").value.trim(), price: r.querySelector(".pr").value.trim() }))
+  const rows = [...$("iRows").children].filter(r => !r.classList.contains("gone")).map(r => ({ id: r.dataset.id, name: r.querySelector(".nm").value.trim(), price: r.querySelector(".pr").value.trim(), category: r.querySelector("select").value }))
     .filter(r => r.id || r.name || r.price);
   rows.forEach(r => r.price = r.price ? toNum(r.price) : 0);
   if (rows.some(r => !r.name || !Number.isFinite(r.price))) return "每一列都要有品名，單價只能填數字。";
-  if (new Set(rows.map(r => r.name)).size !== rows.length) return "品名不能重複。";
+  if (new Set(rows.map(r => r.name).concat(goods.filter(g => !goodsBefore.some(b => b.id === g.id)).map(g => g.name))).size !== rows.length + goods.length - goodsBefore.length) return "品名不能重複。";
   const gone = goodsBefore.filter(g => !rows.some(r => r.id === g.id));
   if (gone.length && !confirm("確定要移除「" + gone.map(g => g.name).join("、") + "」嗎？這些品項所有日期的進貨數量都會一起刪除，無法復原。")) return "已取消移除，尚未儲存。";
-  let order = Math.max(0, ...goodsBefore.map(g => g.sort_order));
-  const added = rows.filter(r => !r.id).map(r => ({ name: r.name, price: r.price, sort_order: ++order }));
+  let order = Math.max(0, ...goods.map(g => g.sort_order));
+  const added = rows.filter(r => !r.id).map(r => ({ name: r.name, price: r.price, category: r.category, sort_order: ++order }));
   if (added.length){ const r = await sb.from("purchase_items").insert(added); if (r.error) return "儲存失敗：" + r.error.message; }
   for (const g of goodsBefore){
     const now = rows.find(r => r.id === g.id);
     let r = null;
     if (!now) r = await sb.from("purchase_items").delete().eq("id", g.id);
-    else if (now.name !== g.name || now.price !== Number(g.price)) r = await sb.from("purchase_items").update({ name: now.name, price: now.price }).eq("id", g.id);
+    else if (now.name !== g.name || now.price !== Number(g.price) || now.category !== catOf(g)) r = await sb.from("purchase_items").update({ name: now.name, price: now.price, category: now.category }).eq("id", g.id);
     if (r && r.error) return "儲存失敗：" + r.error.message;
   }
   return "";
