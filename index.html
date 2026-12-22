@@ -138,8 +138,13 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
 .psheet input{font-size:17px;padding:12px;background:#fff;color:var(--text);min-width:0}
 .pline{border:1px solid var(--line);border-radius:14px;padding:10px 10px 4px;margin-bottom:10px}
 .pline input{margin-bottom:8px}
-.pnums{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:start}
-.pnums button{border:0;background:none;color:var(--expense);font:inherit;font-size:15px;padding:14px 4px;cursor:pointer}
+.pname{display:block;font-size:17px;font-weight:600;margin:2px 2px 8px;overflow-wrap:anywhere}
+.pnums{display:grid;grid-template-columns:44px minmax(0,1fr) 44px minmax(0,1fr);gap:8px;align-items:start}
+.pnums button{height:47px;border:0;border-radius:14px;background:var(--seg);color:var(--text);font:inherit;font-size:24px;cursor:pointer;touch-action:manipulation}
+.pnums .q{text-align:center}
+.prow2{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:8px;align-items:start}
+.prow2 button{border:0;background:none;color:var(--expense);font:inherit;font-size:15px;padding:14px 4px;cursor:pointer}
+#iMask{z-index:6}
 .psheet .add{border-top:0;padding:8px 4px 16px}
 .psum{display:flex;justify-content:space-between;font-size:18px;font-weight:700;padding:4px 4px 14px}
 .perr{color:var(--expense);font-size:15px;margin:0 0 10px}
@@ -198,7 +203,7 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
     <label for="pDate">進貨日期</label><input type="date" id="pDate">
     <label for="pSupplier">廠商</label><input id="pSupplier" placeholder="廠商名稱">
     <div id="pLines"></div>
-    <button type="button" class="add" id="pAddLine">＋ 加一個品項</button>
+    <button type="button" class="add" id="pManage">＋ 新增／管理品項</button>
     <label for="pNote">備註</label><input id="pNote" placeholder="可不填">
     <div class="psum"><span>總金額</span><span id="pTotal"></span></div>
     <p class="perr" id="pErr" role="alert"></p>
@@ -207,6 +212,20 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
       <button type="button" class="ok" id="pSave">儲存</button>
     </div>
     <button type="button" class="delitem" id="pDel">刪除此進貨單</button>
+  </div>
+</div>
+
+<div class="mask" id="iMask">
+  <div class="sheet psheet" role="dialog" aria-modal="true" aria-labelledby="iTitle">
+    <h3 id="iTitle">進貨品項</h3>
+    <p class="hint">填品名和單價（單價可不填），可以一次新增很多個。</p>
+    <div id="iRows"></div>
+    <button type="button" class="add" id="iAdd">＋ 再加一列</button>
+    <p class="perr" id="iErr" role="alert"></p>
+    <div class="btns">
+      <button type="button" id="iCancel">取消</button>
+      <button type="button" class="ok" id="iSave">儲存</button>
+    </div>
   </div>
 </div>
 
@@ -243,6 +262,7 @@ let dayEntries = {};      // category_id -> [{id, v}] 當日每一筆原始金�
 const net = (c, v) => Math.round(v * (100 - Number(c.fee_percent||0))) / 100;
 let incomeTotal = 0, expenseTotal = 0;
 let purchases = [];       // 當月進貨單
+let goods = [];           // 常用進貨品項 {id,name,price,sort_order}
 const p2 = n => String(n).padStart(2,"0");
 const dayStr = () => cur.getFullYear()+"-"+p2(cur.getMonth()+1)+"-"+p2(cur.getDate());
 const monthStart = () => cur.getFullYear()+"-"+p2(cur.getMonth()+1)+"-01";
@@ -281,6 +301,7 @@ async function load(){
   const p = await sb.from("purchases").select("*").gte("entry_date", monthStart()).lte("entry_date", monthEnd()).order("entry_date", { ascending: false }).order("created_at", { ascending: false });
   purchases = p.error ? [] : p.data;
   if (p.error) setMsg("進貨單讀取失敗：" + p.error.message);
+  await loadGoods();
   render();
   playSlide();
 }
@@ -374,42 +395,115 @@ function renderPurchases(view){
   const add = document.createElement("button"); add.type = "button"; add.className = "add"; add.textContent = "＋ 新增進貨單";
   add.onclick = () => openSlip(null);
   list.appendChild(add);
+  const manage = document.createElement("button"); manage.type = "button"; manage.className = "add"; manage.textContent = "管理品項（" + goods.length + "）";
+  manage.onclick = openGoods;
+  list.appendChild(manage);
   view.append(sum, h, list);
 }
 
 let slip = null, slipBusy = false, delArmed = false;
+// 進貨單上的一個品項：− 數量 ＋，單價已帶入可修改
 function addLine(x){
-  const box = document.createElement("div"); box.className = "pline";
-  const field = (cls, ph, v, mode) => { const i = document.createElement("input"); i.className = cls; i.placeholder = ph; i.setAttribute("aria-label", ph); i.value = v ?? ""; if (mode) i.inputMode = mode; i.oninput = updateSlipTotal; return i; };
+  const box = document.createElement("div"); box.className = "pline"; box.dataset.name = x.name;
+  const name = document.createElement("span"); name.className = "pname"; name.textContent = x.name;
+  const field = (cls, ph, v) => { const i = document.createElement("input"); i.className = cls; i.placeholder = ph; i.setAttribute("aria-label", x.name + " " + ph); i.value = v; i.inputMode = "decimal"; i.oninput = updateSlipTotal; return i; };
+  const q = field("q", "數量", x.qty || ""), pr = field("pr", "單價", x.price || "");
+  const step = (text, d) => { const b = document.createElement("button"); b.type = "button"; b.textContent = text; b.setAttribute("aria-label", x.name + (d > 0 ? " 加一" : " 減一"));
+    b.onclick = () => { const v = Math.max(0, round2((toNum(q.value) || 0) + d)); q.value = v || ""; updateSlipTotal(); }; return b; };
   const nums = document.createElement("div"); nums.className = "pnums";
-  const rm = document.createElement("button"); rm.type = "button"; rm.textContent = "移除";
-  rm.onclick = () => { box.remove(); if (!$("pLines").children.length) addLine(); updateSlipTotal(); };
-  nums.append(field("q", "數量", x?.qty, "decimal"), field("pr", "單價", x?.price, "decimal"), rm);
-  box.append(field("nm", "品名", x?.name), nums);
+  nums.append(step("−", -1), q, step("＋", 1), pr);
+  box.append(name, nums);
   $("pLines").appendChild(box);
 }
-// 讀取表單上的品項；完全空白的列略過
+const toNum = v => v.trim() === "" ? NaN : Number(v.replace(/,/g, "").trim());
+// 只取有填數量的品項；單價沒填算 0
 function readLines(){
-  const num = v => v.trim() === "" ? NaN : Number(v.replace(/,/g, "").trim());
   return [...$("pLines").children].map(box => {
-    const name = box.querySelector(".nm").value.trim(), q = box.querySelector(".q").value, pr = box.querySelector(".pr").value;
-    if (!name && !q.trim() && !pr.trim()) return null;
-    return { name, qty: num(q), price: num(pr) };
+    const q = box.querySelector(".q").value.trim(), pr = box.querySelector(".pr").value.trim();
+    const qty = q ? toNum(q) : 0;
+    return qty === 0 ? null : { name: box.dataset.name, qty, price: pr ? toNum(pr) : 0 };
   }).filter(Boolean);
 }
 function updateSlipTotal(){
   $("pErr").textContent = "";
   $("pTotal").textContent = fmt(slipTotal({ items: readLines().filter(x => Number.isFinite(x.qty) && Number.isFinite(x.price)) }));
 }
+// 列出所有常用品項，加上這張單裡已經不在清單上的舊品項
+function fillLines(saved){
+  const rest = [...saved];
+  const take = name => { const i = rest.findIndex(x => x.name === name); return i < 0 ? null : rest.splice(i, 1)[0]; };
+  const lines = goods.map(g => take(g.name) || { name: g.name, qty: 0, price: Number(g.price) });
+  $("pLines").innerHTML = "";
+  lines.concat(rest).forEach(addLine);
+  updateSlipTotal();
+}
+
+// 品項管理：一次新增多個、改單價、移除
+let goodsBusy = false, goodsBefore = [];
+async function loadGoods(){
+  const r = await sb.from("purchase_items").select("*").order("sort_order");
+  goods = r.error ? [] : r.data;
+  if (r.error) setMsg("品項讀取失敗：" + r.error.message);
+}
+function addGoodRow(g){
+  const row = document.createElement("div"); row.className = "prow2"; if (g) row.dataset.id = g.id;
+  const nm = document.createElement("input"); nm.className = "nm"; nm.placeholder = "品名"; nm.setAttribute("aria-label", "品名"); nm.value = g ? g.name : "";
+  const pr = document.createElement("input"); pr.className = "pr"; pr.placeholder = "單價"; pr.setAttribute("aria-label", "單價"); pr.inputMode = "decimal"; pr.value = g && Number(g.price) ? g.price : "";
+  const rm = document.createElement("button"); rm.type = "button"; rm.textContent = "移除"; rm.onclick = () => row.remove();
+  row.append(nm, pr, rm);
+  $("iRows").appendChild(row);
+}
+function openGoods(){
+  goodsBefore = goods.slice();
+  $("iRows").innerHTML = ""; $("iErr").textContent = "";
+  goods.forEach(addGoodRow);
+  addGoodRow(); addGoodRow(); if (!goods.length) addGoodRow();
+  $("iMask").classList.add("on"); $("iMask").firstElementChild.scrollTop = 0;
+}
+function closeGoods(){ if (!goodsBusy) $("iMask").classList.remove("on"); }
+async function saveGoods(){
+  const rows = [...$("iRows").children].map(r => ({ id: r.dataset.id, name: r.querySelector(".nm").value.trim(), price: r.querySelector(".pr").value.trim() }))
+    .filter(r => r.id || r.name || r.price);
+  rows.forEach(r => r.price = r.price ? toNum(r.price) : 0);
+  if (rows.some(r => !r.name || !Number.isFinite(r.price))) return "每一列都要有品名，單價只能填數字。";
+  if (new Set(rows.map(r => r.name)).size !== rows.length) return "品名不能重複。";
+  let order = Math.max(0, ...goodsBefore.map(g => g.sort_order));
+  const added = rows.filter(r => !r.id).map(r => ({ name: r.name, price: r.price, sort_order: ++order }));
+  if (added.length){ const r = await sb.from("purchase_items").insert(added); if (r.error) return "儲存失敗：" + r.error.message; }
+  for (const g of goodsBefore){
+    const now = rows.find(r => r.id === g.id);
+    let r = null;
+    if (!now) r = await sb.from("purchase_items").delete().eq("id", g.id);
+    else if (now.name !== g.name || now.price !== Number(g.price)) r = await sb.from("purchase_items").update({ name: now.name, price: now.price }).eq("id", g.id);
+    if (r && r.error) return "儲存失敗：" + r.error.message;
+  }
+  return "";
+}
+$("iSave").onclick = async () => {
+  if (goodsBusy) return;
+  goodsBusy = true; $("iErr").textContent = "";
+  let err;
+  try { err = await saveGoods(); } catch (e) { err = "儲存失敗：" + e.message; }
+  goodsBusy = false;
+  if (err){ $("iErr").textContent = err; return; }
+  const typed = $("pMask").classList.contains("on") ? readLines() : null;
+  await loadGoods();
+  closeGoods(); render();
+  if (typed) fillLines(typed);   // 保留進貨單上已經填的數量
+};
+$("iAdd").onclick = () => { addGoodRow(); $("iRows").lastChild.querySelector(".nm").focus(); };
+$("iCancel").onclick = closeGoods;
+$("iMask").onclick = e => { if (e.target.id === "iMask") closeGoods(); };
+$("pManage").onclick = openGoods;
+
 function openSlip(s){
   slip = s; delArmed = false;
   $("pTitle").textContent = s ? "修改進貨單" : "新增進貨單";
   $("pDate").value = s ? s.entry_date : dayStr();
   $("pSupplier").value = s ? s.supplier : "";
   $("pNote").value = s ? s.note : "";
-  $("pLines").innerHTML = ""; (s && s.items.length ? s.items : [null]).forEach(addLine);
   $("pErr").textContent = ""; $("pDel").hidden = !s; $("pDel").textContent = "刪除此進貨單";
-  updateSlipTotal();
+  fillLines(s ? s.items : []);
   $("pMask").classList.add("on"); document.querySelector(".psheet").scrollTop = 0;
 }
 function closeSlip(){ if (!slipBusy) $("pMask").classList.remove("on"); }
@@ -426,7 +520,7 @@ async function slipWrite(run){
 $("pSave").onclick = async () => {
   const date = $("pDate").value, items = readLines();
   if (!date){ $("pErr").textContent = "請選擇日期。"; return; }
-  if (!items.length || items.some(x => !x.name || !Number.isFinite(x.qty) || !Number.isFinite(x.price))){ $("pErr").textContent = "每個品項都要填品名、數量和單價。"; return; }
+  if (!items.length || items.some(x => !Number.isFinite(x.qty) || !Number.isFinite(x.price))){ $("pErr").textContent = items.length ? "數量和單價只能填數字。" : "請至少填一個品項的數量。"; return; }
   const row = { entry_date: date, supplier: $("pSupplier").value.trim(), note: $("pNote").value.trim(), items, updated_at: new Date().toISOString() };
   const ok = await slipWrite(() => slip ? sb.from("purchases").update(row).eq("id", slip.id).select() : sb.from("purchases").insert(row).select());
   if (ok){ const [y,m,d] = date.split("-").map(Number); cur = new Date(y, m-1, d); await load(); }
@@ -435,7 +529,6 @@ $("pDel").onclick = async () => {
   if (!delArmed){ delArmed = true; $("pDel").textContent = "再按一次，確定刪除（無法復原）"; return; }
   if (await slipWrite(() => sb.from("purchases").delete().eq("id", slip.id).select())) await load();
 };
-$("pAddLine").onclick = () => { addLine(); $("pLines").lastChild.querySelector(".nm").focus(); };
 $("pCancel").onclick = closeSlip;
 $("pMask").onclick = e => { if (e.target.id === "pMask") closeSlip(); };
 
