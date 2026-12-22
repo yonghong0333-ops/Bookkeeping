@@ -30,3 +30,18 @@ end $$;
 
 -- 品項分類
 alter table public.purchase_items add column if not exists category text not null default '其它';
+
+-- 可自行新增／刪除的分類（預設值只需在建表時寫入一次）
+create table if not exists public.purchase_cats (
+  name text primary key check (name <> '' and name <> '全部類別'),
+  sort_order integer not null default 0
+);
+alter table public.purchase_cats enable row level security;
+revoke all on public.purchase_cats from anon, authenticated;
+grant select, insert, update, delete on public.purchase_cats to authenticated;
+drop policy if exists "allowed users full access" on public.purchase_cats;
+create policy "allowed users full access" on public.purchase_cats
+  for all to authenticated using (public.is_allowed_user()) with check (public.is_allowed_user());
+insert into public.purchase_cats (name, sort_order)
+select n, i from unnest(array['其它','油品','輪胎','引擎','電裝','煞車','車體','驅動系統','轉向系統','工資','其它耗材']) with ordinality as t(n, i)
+on conflict (name) do nothing;

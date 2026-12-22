@@ -155,6 +155,11 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
 @media (orientation:portrait),(max-width:600px),(max-height:500px){.cats{display:none}.catsel{display:block}}
 .grp{font-size:14px;font-weight:700;color:var(--muted);padding:18px 0 0}
 .prow2 select{grid-column:1/-1;font:inherit;font-size:16px;padding:10px 12px;margin:-4px 0 16px;border:1px solid #ddd;border-radius:14px;background:#fff;color:var(--text)}
+.crow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid var(--line);font-size:18px}
+.crow button{border:0;background:none;color:var(--expense);font:inherit;font-size:15px;padding:8px 4px;cursor:pointer}
+.crow small{color:var(--muted);font-size:14px}
+.cadd{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:14px}
+.cadd button{border:0;border-radius:14px;background:#111;color:#fff;font:inherit;font-size:17px;font-weight:600;padding:0 20px;height:49px;cursor:pointer}
 #iMask{z-index:6}
 .psheet .add{border-top:0;padding:8px 4px 16px}
 .perr{color:var(--expense);font-size:15px;margin:0 0 10px}
@@ -227,6 +232,16 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
       <button type="button" id="iCancel">取消</button>
       <button type="button" class="ok" id="iSave">儲存</button>
     </div>
+  </div>
+</div>
+
+<div class="mask" id="cMask">
+  <div class="sheet psheet" role="dialog" aria-modal="true" aria-labelledby="cTitle">
+    <h3 id="cTitle">管理分類</h3>
+    <div id="cRows"></div>
+    <div class="cadd"><input id="cName" placeholder="新分類名稱" aria-label="新分類名稱" maxlength="12"><button type="button" id="cAdd">新增</button></div>
+    <p class="perr" id="cErr" role="alert"></p>
+    <div class="btns"><button type="button" id="cClose">完成</button></div>
   </div>
 </div>
 
@@ -389,7 +404,8 @@ function render(){
 }
 
 // 進貨：品項直接列出，填當日數量就自動儲存
-const CATS = ["其它","油品","輪胎","引擎","電裝","煞車","車體","驅動系統","轉向系統","工資","其它耗材"];
+let CATS = ["其它"];     // 由 purchase_cats 讀入
+let catRows = [];
 const ALL = "全部類別";
 let gcat = ALL;            // 目前顯示的分類
 const catOf = g => CATS.includes(g.category) ? g.category : "其它";
@@ -426,7 +442,10 @@ function renderPurchases(view){
   if (!inCat().length){ const empty = document.createElement("div"); empty.className = "grp"; empty.textContent = "這個分類還沒有品項。"; list.appendChild(empty); }
   const add = document.createElement("button"); add.type = "button"; add.className = "add"; add.textContent = inCat().length ? "＋ 新增／管理品項" : "＋ 新增品項";
   add.onclick = openGoods;
-  list.appendChild(add);
+  const mc = document.createElement("button"); mc.type = "button"; mc.className = "add"; mc.textContent = "管理分類";
+  mc.onclick = openCats;
+  const foot = document.createElement("div"); foot.className = "listfoot";
+  foot.append(add, mc); list.appendChild(foot);
   refreshSum();
   view.append(chips, pick, list, sum);
 }
@@ -476,10 +495,66 @@ function saveQty(item_id, entry_date, qty, price){
 // 品項管理：一次新增多個、改單價、移除
 let goodsBusy = false, goodsBefore = [];
 async function loadGoods(){
+  const c = await sb.from("purchase_cats").select("*").order("sort_order");
+  if (c.error) setMsg("分類讀取失敗：" + c.error.message);
+  else {
+    catRows = c.data;
+    CATS = catRows.map(x => x.name);
+    if (!CATS.includes("其它")) CATS.unshift("其它");
+    if (gcat !== ALL && !CATS.includes(gcat)) gcat = ALL;
+  }
   const r = await sb.from("purchase_items").select("*").order("sort_order");
   goods = r.error ? [] : r.data;
   if (r.error) setMsg("品項讀取失敗：" + r.error.message);
 }
+
+// 分類管理：新增、刪除（刪除時品項移到「其它」，進貨數量保留）
+let catBusy = false;
+function renderCats(){
+  $("cRows").innerHTML = "";
+  CATS.forEach(name => {
+    const count = goods.filter(g => catOf(g) === name).length;
+    const row = document.createElement("div"); row.className = "crow";
+    const label = document.createElement("span"); label.textContent = name + "（" + count + "）";
+    let act;
+    if (name === "其它"){ act = document.createElement("small"); act.textContent = "不可刪除"; }
+    else { act = document.createElement("button"); act.type = "button"; act.textContent = "刪除"; act.setAttribute("aria-label", "刪除分類 " + name); act.onclick = () => removeCat(name, count); }
+    row.append(label, act);
+    $("cRows").appendChild(row);
+  });
+}
+async function catWrite(run){
+  if (catBusy) return false;
+  catBusy = true; $("cErr").textContent = "";
+  let error;
+  try { error = await run(); } catch (e) { error = e; }
+  await load();
+  renderCats();
+  catBusy = false;
+  if (error){ $("cErr").textContent = "儲存失敗：" + error.message; return false; }
+  return true;
+}
+function removeCat(name, count){
+  if (catBusy || !confirm("確定要刪除分類「" + name + "」嗎？" + (count ? "裡面的 " + count + " 個品項會移到「其它」。" : ""))) return;
+  catWrite(async () => {
+    const m = await sb.from("purchase_items").update({ category: "其它" }).eq("category", name);
+    if (m.error) return m.error;
+    return (await sb.from("purchase_cats").delete().eq("name", name)).error;
+  });
+}
+async function addCat(){
+  const name = $("cName").value.trim();
+  if (!name) return;
+  if (name === ALL || CATS.includes(name)){ $("cErr").textContent = "這個分類名稱已經有了。"; return; }
+  const order = Math.max(0, ...catRows.map(x => x.sort_order)) + 1;
+  if (await catWrite(async () => (await sb.from("purchase_cats").insert({ name, sort_order: order })).error)) $("cName").value = "";
+}
+function openCats(){ $("cName").value = ""; $("cErr").textContent = ""; renderCats(); $("cMask").classList.add("on"); $("cMask").firstElementChild.scrollTop = 0; }
+function closeCats(){ if (!catBusy) $("cMask").classList.remove("on"); }
+$("cAdd").onclick = addCat;
+$("cName").onkeydown = e => { if (e.key === "Enter") addCat(); };
+$("cClose").onclick = closeCats;
+$("cMask").onclick = e => { if (e.target.id === "cMask") closeCats(); };
 function addGoodRow(g){
   const row = document.createElement("div"); row.className = "prow2"; if (g) row.dataset.id = g.id;
   const nm = document.createElement("input"); nm.className = "nm"; nm.placeholder = "品名"; nm.setAttribute("aria-label", "品名"); nm.value = g ? g.name : "";
