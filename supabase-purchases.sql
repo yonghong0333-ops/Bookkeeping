@@ -45,3 +45,8 @@ create policy "allowed users full access" on public.purchase_cats
 insert into public.purchase_cats (name, sort_order)
 select n, i from unnest(array['其它','油品','輪胎','引擎','電裝','煞車','車體','驅動系統','轉向系統','工資','其它耗材']) with ordinality as t(n, i)
 on conflict (name) do nothing;
+
+-- price 是本錢，sale_price 是外售價。
+-- 上線時另外把原本填的單價一次性搬到 sale_price（本錢歸零），該步驟不要重跑。
+alter table public.purchase_items add column if not exists sale_price numeric not null default 0;
+alter table public.purchase_qty add column if not exists sale_price numeric not null default 0;

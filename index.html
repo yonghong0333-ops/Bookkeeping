@@ -143,8 +143,8 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
 .qstep button{width:44px;height:46px;border:0;border-radius:14px;background:var(--seg);color:var(--text);font:inherit;font-size:24px;cursor:pointer;touch-action:manipulation;transition:transform .12s ease}
 .qstep button:active{transform:scale(.92)}
 .qstep input{width:72px;font:inherit;font-size:20px;text-align:center;border:1px solid #ddd;border-radius:14px;background:#fff;color:var(--text);padding:0 4px}
-.prow2{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;gap:8px;align-items:start}
-.prow2 button{border:0;background:none;color:var(--expense);font:inherit;font-size:15px;padding:14px 4px;cursor:pointer}
+.prow2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:start}
+.prow2 button{margin-top:20px;border:0;background:none;color:var(--expense);font:inherit;font-size:15px;padding:14px 4px;cursor:pointer}
 .cats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:12px}
 .cats button{border:0;border-radius:14px;background:var(--card);color:var(--text);font:inherit;font-size:15px;font-weight:600;padding:11px 0;cursor:pointer;white-space:nowrap;transition:background-color .2s ease,transform .12s ease}
 .cats button[aria-pressed="true"]{background:#111;color:#fff}
@@ -160,6 +160,13 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
 .crow small{color:var(--muted);font-size:14px}
 .cadd{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:14px}
 .cadd button{border:0;border-radius:14px;background:#111;color:#fff;font:inherit;font-size:17px;font-weight:600;padding:0 20px;height:49px;cursor:pointer}
+.prow2 .nm{grid-column:1/-1;margin-bottom:0}
+.prow2 label{margin:0}
+.psum3{background:var(--card);border-radius:30px;padding:6px 20px;margin-top:14px}
+.psum3 div{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);gap:8px;padding:16px 0;font-size:18px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.psum3 div span+span{text-align:right;overflow-wrap:anywhere}
+.psum3 div:first-child{font-size:13px;color:var(--muted);padding:10px 0 4px;border:0}
+.psum3 div:last-child{border:0;font-weight:700}
 #iMask{z-index:6}
 .psheet .add{border-top:0;padding:8px 4px 16px}
 .perr{color:var(--expense);font-size:15px;margin:0 0 10px}
@@ -224,7 +231,7 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
 <div class="mask" id="iMask">
   <div class="sheet psheet" role="dialog" aria-modal="true" aria-labelledby="iTitle">
     <h3 id="iTitle">進貨品項</h3>
-    <p class="hint">填品名和單價（單價可不填），可以一次新增很多個。</p>
+    <p class="hint">填品名、本錢和外售價（價格可不填），可以一次新增很多個。</p>
     <div id="iRows"></div>
     <button type="button" class="add" id="iAdd">＋ 再加一列</button>
     <p class="perr" id="iErr" role="alert"></p>
@@ -414,15 +421,17 @@ const round2 = n => Math.round(n * 100) / 100;
 const toNum = v => v.trim() === "" ? NaN : Number(v.replace(/,/g, "").trim());
 let qsaving = Promise.resolve();
 const findQty = (id, d) => qtys.find(x => x.item_id === id && x.entry_date === d);
-const amountOf = x => { const g = goods.find(z => z.id === x.item_id); return round2(Number(x.qty) * (Number(x.price) || Number(g?.price) || 0)); };
+// key：price = 本錢，sale_price = 外售
+const amountOf = (x, key) => { const g = goods.find(z => z.id === x.item_id); return round2(Number(x.qty) * (Number(x[key]) || Number(g?.[key]) || 0)); };
 const monthQty = id => round2(qtys.filter(x => x.item_id === id).reduce((t, x) => t + Number(x.qty), 0));
 function renderPurchases(view){
   const list = document.createElement("div"); list.className = "list";
-  const sum = document.createElement("div"); sum.className = "sum"; sum.style.marginTop = "14px";
+  const sum = document.createElement("div"); sum.className = "psum3";
   const refreshSum = () => {
-    const total = rows => fmt(round2(rows.reduce((t, x) => t + amountOf(x), 0)));
-    sum.innerHTML = '<div><span>當日進貨金額</span><span>' + total(qtys.filter(x => x.entry_date === dayStr())) + '</span></div><div><span>' + (cur.getMonth()+1) + ' 月累計</span><span>' + total(qtys) + '</span></div>';
-    sum.hidden = !goods.some(g => Number(g.price)) && !qtys.some(x => Number(x.price));   // 沒設單價就不顯示金額
+    const total = (rows, key) => fmt(round2(rows.reduce((t, x) => t + amountOf(x, key), 0)));
+    const line = (label, rows) => '<div><span>' + label + '</span><span>' + total(rows, "price") + '</span><span>' + total(rows, "sale_price") + '</span></div>';
+    sum.innerHTML = '<div><span></span><span>本錢</span><span>外售</span></div>' + line("當日", qtys.filter(x => x.entry_date === dayStr())) + line((cur.getMonth()+1) + " 月累計", qtys);
+    sum.hidden = ![...goods, ...qtys].some(x => Number(x.price) || Number(x.sale_price));   // 都沒設價格就不顯示金額
   };
   const chips = document.createElement("div"); chips.className = "cats";
   CATS.concat(ALL).forEach(name => {
@@ -459,16 +468,17 @@ function qtyRow(g, changed){
   const show = () => {
     const x = findQty(g.id, date), m = monthQty(g.id);
     input.value = x ? Number(x.qty) : "";
-    note.textContent = (Number(g.price) ? "單價 " + fmt(g.price) + "　" : "") + "本月 " + fmt(m);
+    note.textContent = (Number(g.price) ? "本錢\u00a0" + fmt(g.price) + "　" : "") + (Number(g.sale_price) ? "外售\u00a0" + fmt(g.sale_price) + "　" : "") + "本月\u00a0" + fmt(m);
   };
   const set = qty => {
     const old = findQty(g.id, date);
     if ((old ? Number(old.qty) : 0) === qty){ show(); return; }
     const price = Number(old?.price) || Number(g.price) || 0;
+    const sale_price = Number(old?.sale_price) || Number(g.sale_price) || 0;
     if (old) qtys.splice(qtys.indexOf(old), 1);
-    if (qty > 0) qtys.push({ item_id: g.id, entry_date: date, qty, price });
+    if (qty > 0) qtys.push({ item_id: g.id, entry_date: date, qty, price, sale_price });
     setMsg(""); show(); changed();
-    saveQty(g.id, date, qty, price);
+    saveQty(g.id, date, qty, price, sale_price);
   };
   input.onchange = () => {
     const v = input.value.trim() ? toNum(input.value) : 0;
@@ -482,11 +492,11 @@ function qtyRow(g, changed){
   row.append(info, box); show();
   return row;
 }
-function saveQty(item_id, entry_date, qty, price){
+function saveQty(item_id, entry_date, qty, price, sale_price){
   const fail = text => setTimeout(async () => { await load(); setMsg("數量沒有存成功：" + text); });
   qsaving = qsaving.then(async () => {
     const r = qty > 0
-      ? await sb.from("purchase_qty").upsert({ item_id, entry_date, qty, price, updated_at: new Date().toISOString() }, { onConflict: "item_id,entry_date" })
+      ? await sb.from("purchase_qty").upsert({ item_id, entry_date, qty, price, sale_price, updated_at: new Date().toISOString() }, { onConflict: "item_id,entry_date" })
       : await sb.from("purchase_qty").delete().eq("item_id", item_id).eq("entry_date", entry_date);
     if (r.error) fail(r.error.message);
   }).catch(() => fail("請檢查網路後再試。"));
@@ -558,12 +568,14 @@ $("cMask").onclick = e => { if (e.target.id === "cMask") closeCats(); };
 function addGoodRow(g){
   const row = document.createElement("div"); row.className = "prow2"; if (g) row.dataset.id = g.id;
   const nm = document.createElement("input"); nm.className = "nm"; nm.placeholder = "品名"; nm.setAttribute("aria-label", "品名"); nm.value = g ? g.name : "";
-  const pr = document.createElement("input"); pr.className = "pr"; pr.placeholder = "單價"; pr.setAttribute("aria-label", "單價"); pr.inputMode = "decimal"; pr.value = g && Number(g.price) ? g.price : "";
+  const money = (cls, text, v) => { const l = document.createElement("label"); l.textContent = text;
+    const i = document.createElement("input"); i.className = cls; i.inputMode = "decimal"; i.value = Number(v) ? v : ""; l.appendChild(i); return l; };
+  const pr = money("pr", "本錢", g?.price), sp = money("sp", "外售", g?.sale_price);
   const rm = document.createElement("button"); rm.type = "button"; rm.textContent = "移除"; rm.onclick = () => animOut(row);
   const sel = document.createElement("select"); sel.setAttribute("aria-label", "分類");
   CATS.forEach(name => sel.add(new Option(name, name)));
   sel.value = g ? catOf(g) : gcat === ALL ? "其它" : gcat;
-  row.append(nm, pr, rm, sel);
+  row.append(nm, pr, sp, rm, sel);
   $("iRows").appendChild(row);
 }
 function openGoods(){
@@ -576,21 +588,21 @@ function openGoods(){
 }
 function closeGoods(){ if (!goodsBusy) $("iMask").classList.remove("on"); }
 async function saveGoods(){
-  const rows = [...$("iRows").children].filter(r => !r.classList.contains("gone")).map(r => ({ id: r.dataset.id, name: r.querySelector(".nm").value.trim(), price: r.querySelector(".pr").value.trim(), category: r.querySelector("select").value }))
-    .filter(r => r.id || r.name || r.price);
-  rows.forEach(r => r.price = r.price ? toNum(r.price) : 0);
-  if (rows.some(r => !r.name || !Number.isFinite(r.price))) return "每一列都要有品名，單價只能填數字。";
+  const rows = [...$("iRows").children].filter(r => !r.classList.contains("gone")).map(r => ({ id: r.dataset.id, name: r.querySelector(".nm").value.trim(), price: r.querySelector(".pr").value.trim(), sale_price: r.querySelector(".sp").value.trim(), category: r.querySelector("select").value }))
+    .filter(r => r.id || r.name || r.price || r.sale_price);
+  rows.forEach(r => { r.price = r.price ? toNum(r.price) : 0; r.sale_price = r.sale_price ? toNum(r.sale_price) : 0; });
+  if (rows.some(r => !r.name || !Number.isFinite(r.price) || !Number.isFinite(r.sale_price))) return "每一列都要有品名，價格只能填數字。";
   if (new Set(rows.map(r => r.name).concat(goods.filter(g => !goodsBefore.some(b => b.id === g.id)).map(g => g.name))).size !== rows.length + goods.length - goodsBefore.length) return "品名不能重複。";
   const gone = goodsBefore.filter(g => !rows.some(r => r.id === g.id));
   if (gone.length && !confirm("確定要移除「" + gone.map(g => g.name).join("、") + "」嗎？這些品項所有日期的進貨數量都會一起刪除，無法復原。")) return "已取消移除，尚未儲存。";
   let order = Math.max(0, ...goods.map(g => g.sort_order));
-  const added = rows.filter(r => !r.id).map(r => ({ name: r.name, price: r.price, category: r.category, sort_order: ++order }));
+  const added = rows.filter(r => !r.id).map(r => ({ name: r.name, price: r.price, sale_price: r.sale_price, category: r.category, sort_order: ++order }));
   if (added.length){ const r = await sb.from("purchase_items").insert(added); if (r.error) return "儲存失敗：" + r.error.message; }
   for (const g of goodsBefore){
     const now = rows.find(r => r.id === g.id);
     let r = null;
     if (!now) r = await sb.from("purchase_items").delete().eq("id", g.id);
-    else if (now.name !== g.name || now.price !== Number(g.price) || now.category !== catOf(g)) r = await sb.from("purchase_items").update({ name: now.name, price: now.price, category: now.category }).eq("id", g.id);
+    else if (now.name !== g.name || now.price !== Number(g.price) || now.sale_price !== Number(g.sale_price) || now.category !== catOf(g)) r = await sb.from("purchase_items").update({ name: now.name, price: now.price, sale_price: now.sale_price, category: now.category }).eq("id", g.id);
     if (r && r.error) return "儲存失敗：" + r.error.message;
   }
   return "";
