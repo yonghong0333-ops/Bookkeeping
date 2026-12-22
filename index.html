@@ -137,15 +137,9 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
 .psheet{max-height:92vh;overflow-y:auto}
 .psheet label{display:block;font-size:14px;color:var(--muted);margin-bottom:4px}
 .psheet input{font-size:17px;padding:12px;background:#fff;color:var(--text);min-width:0}
-.qrow{display:flex;align-items:center;gap:10px;padding:16px 0;border-bottom:1px solid var(--line)}
-.qrow>div:first-child{flex:1;min-width:0;font-size:18px;overflow-wrap:anywhere}
-.qrow small{display:block;font-size:14px;color:var(--muted);margin-top:4px}
-.qstep{display:flex;gap:6px;flex:none}
-.qstep button{width:44px;height:46px;border:0;border-radius:14px;background:var(--seg);color:var(--text);font:inherit;font-size:24px;cursor:pointer;touch-action:manipulation;transition:transform .12s ease}
-.qstep button:active{transform:scale(.92)}
-.qstep input{width:72px;font:inherit;font-size:20px;text-align:center;border:1px solid #ddd;border-radius:14px;background:#fff;color:var(--text);padding:0 4px}
 .prow2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:start}
 .prow2 button{margin-top:20px;border:0;background:none;color:var(--expense);font:inherit;font-size:15px;padding:14px 4px;cursor:pointer}
+.row small{display:block;font-size:13px;font-weight:400;color:var(--muted);margin-top:2px}
 .cats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:12px}
 .cats button{border:0;border-radius:14px;background:var(--card);color:var(--text);font:inherit;font-size:15px;font-weight:600;padding:11px 0;cursor:pointer;white-space:nowrap;transition:background-color .2s ease,transform .12s ease}
 .cats button[aria-pressed="true"]{background:#111;color:#fff}
@@ -253,6 +247,22 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
   </div>
 </div>
 
+<div class="mask" id="qMask">
+  <div class="sheet psheet" role="dialog" aria-modal="true" aria-labelledby="qTitle">
+    <h3 id="qTitle"></h3>
+    <p class="hint" id="qHint"></p>
+    <div class="dates" id="qDates"></div>
+    <div class="entries" id="qEntries"></div>
+    <input id="qInput" inputmode="decimal" placeholder="輸入數量" aria-label="進貨數量">
+    <p class="perr" id="qErr" role="alert"></p>
+    <div class="btns">
+      <button type="button" class="del" id="qDel">刪除此筆</button>
+      <button type="button" id="qClose">完成</button>
+      <button type="button" class="ok" id="qOk">新增</button>
+    </div>
+  </div>
+</div>
+
 <div class="mask" id="wipeMask">
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="wipeTitle">
     <h3 id="wipeTitle"></h3>
@@ -337,7 +347,7 @@ async function load(){
       amounts[c.id] = Math.round(((amounts[c.id]||0) + n) * 100) / 100;
     }
   });
-  const q = await sb.from("purchase_qty").select("*").gte("entry_date", monthStart()).lte("entry_date", monthEnd());
+  const q = await sb.from("purchase_qty").select("*").gte("entry_date", monthStart()).lte("entry_date", monthEnd()).order("created_at");
   qtys = q.error ? [] : q.data;
   if (q.error) setMsg("進貨讀取失敗：" + q.error.message);
   await loadGoods();
@@ -411,7 +421,7 @@ function render(){
   }
 }
 
-// 進貨：品項直接列出，填當日數量就自動儲存
+// 進貨：記法跟收入一樣，點品項輸入數量，一天可記多筆、自動加總
 let CATS = ["其它"];     // 由 purchase_cats 讀入
 let catRows = [];
 const ALL = "全部類別";
@@ -421,19 +431,20 @@ const inCat = () => goods.filter(g => gcat === ALL || catOf(g) === gcat);
 const round2 = n => Math.round(n * 100) / 100;
 const toNum = v => v.trim() === "" ? NaN : Number(v.replace(/,/g, "").trim());
 let qsaving = Promise.resolve();
-const findQty = (id, d) => qtys.find(x => x.item_id === id && x.entry_date === d);
 // key：price = 本錢，sale_price = 外售
 const amountOf = (x, key) => { const g = goods.find(z => z.id === x.item_id); return round2(Number(x.qty) * (Number(x[key]) || Number(g?.[key]) || 0)); };
-const monthQty = id => round2(qtys.filter(x => x.item_id === id).reduce((t, x) => t + Number(x.qty), 0));
+const sumQty = rows => round2(rows.reduce((t, x) => t + Number(x.qty), 0));
+const monthRowsOf = id => qtys.filter(x => x.item_id === id);
+const dayRowsOf = id => monthRowsOf(id).filter(x => x.entry_date === dayStr());
 function renderPurchases(view){
   const list = document.createElement("div"); list.className = "list";
   const sum = document.createElement("div"); sum.className = "psum3";
-  const refreshSum = () => {
+  {
     const total = (rows, key) => fmt(round2(rows.reduce((t, x) => t + amountOf(x, key), 0)));
     const line = (label, rows) => '<div><span>' + label + '</span><span>' + total(rows, "price") + '</span><span>' + total(rows, "sale_price") + '</span></div>';
     sum.innerHTML = '<div><span></span><span>本錢</span><span>外售</span></div>' + line("當日", qtys.filter(x => x.entry_date === dayStr())) + line((cur.getMonth()+1) + " 月累計", qtys);
     sum.hidden = ![...goods, ...qtys].some(x => Number(x.price) || Number(x.sale_price));   // 都沒設價格就不顯示金額
-  };
+  }
   const chips = document.createElement("div"); chips.className = "cats";
   CATS.concat(ALL).forEach(name => {
     const b = document.createElement("button"); b.type = "button"; b.textContent = name; b.setAttribute("aria-pressed", name === gcat);
@@ -444,11 +455,16 @@ function renderPurchases(view){
   CATS.concat(ALL).forEach(name => pick.add(new Option(name + "（" + goods.filter(g => name === ALL || catOf(g) === name).length + "）", name)));
   pick.value = gcat;
   pick.onchange = () => { gcat = pick.value; render(); animIn(document.querySelector("#view .list")); };
+  if (!sorting && inCat().length){
+    const head = document.createElement("div"); head.className = "colhead";
+    head.innerHTML = '<span></span><span class="amt c1">當日</span><span class="amt c2">當月累計</span>';
+    list.appendChild(head);
+  }
   (gcat === ALL ? CATS : [gcat]).forEach(name => {
     const items = goods.filter(g => catOf(g) === name);
     if (items.length && gcat === ALL){ const h = document.createElement("div"); h.className = "grp"; h.textContent = name; list.appendChild(h); }
     const group = document.createElement("div");   // 只能在同一分類裡拖曳
-    items.forEach(g => group.appendChild(sorting ? sortRow(g, saveGoodOrder) : qtyRow(g, refreshSum)));
+    items.forEach(g => group.appendChild(sorting ? sortRow(g, saveGoodOrder) : qtyRow(g)));
     list.appendChild(group);
   });
   if (!inCat().length){ const empty = document.createElement("div"); empty.className = "grp"; empty.textContent = "這個分類還沒有品項。"; list.appendChild(empty); }
@@ -462,42 +478,18 @@ function renderPurchases(view){
   srt.onclick = () => { sorting = !sorting; render(); };
   if (!sorting) list.appendChild(foot);
   if (sorting || inCat().length > 1) list.appendChild(srt);
-  refreshSum();
   view.append(chips, pick, list, sum);
 }
-function qtyRow(g, changed){
-  const date = dayStr();
-  const row = document.createElement("div"); row.className = "qrow";
-  const info = document.createElement("div"); info.textContent = g.name;
-  const note = document.createElement("small"); info.appendChild(note);
-  const box = document.createElement("div"); box.className = "qstep";
-  const input = document.createElement("input"); input.inputMode = "decimal"; input.placeholder = "0"; input.setAttribute("aria-label", g.name + " 進貨數量");
-  const show = () => {
-    const x = findQty(g.id, date), m = monthQty(g.id);
-    input.value = x ? Number(x.qty) : "";
-    note.textContent = (Number(g.price) ? "本錢\u00a0" + fmt(g.price) + "　" : "") + (Number(g.sale_price) ? "外售\u00a0" + fmt(g.sale_price) + "　" : "") + "本月\u00a0" + fmt(m);
-  };
-  const set = qty => {
-    const old = findQty(g.id, date);
-    if ((old ? Number(old.qty) : 0) === qty){ show(); return; }
-    const price = Number(old?.price) || Number(g.price) || 0;
-    const sale_price = Number(old?.sale_price) || Number(g.sale_price) || 0;
-    if (old) qtys.splice(qtys.indexOf(old), 1);
-    if (qty > 0) qtys.push({ item_id: g.id, entry_date: date, qty, price, sale_price });
-    setMsg(""); show(); changed();
-    saveQty(g.id, date, qty, price, sale_price);
-  };
-  input.onchange = () => {
-    const v = input.value.trim() ? toNum(input.value) : 0;
-    if (!Number.isFinite(v) || v < 0){ setMsg("數量只能填 0 以上的數字。"); show(); return; }
-    set(round2(v));
-  };
-  input.onkeydown = e => { if (e.key === "Enter") input.blur(); };
-  const step = (text, d) => { const b = document.createElement("button"); b.type = "button"; b.textContent = text; b.setAttribute("aria-label", g.name + (d > 0 ? " 加一" : " 減一"));
-    b.onclick = () => set(Math.max(0, round2(Number(findQty(g.id, date)?.qty || 0) + d))); return b; };
-  box.append(step("−", -1), input, step("＋", 1));
-  row.append(info, box); show();
-  return row;
+function qtyRow(g){
+  const b = document.createElement("button"); b.type = "button"; b.className = "row";
+  const n = document.createElement("span"); n.textContent = g.name;
+  const prices = [Number(g.price) ? "本錢\u00a0" + fmt(g.price) : "", Number(g.sale_price) ? "外售\u00a0" + fmt(g.sale_price) : ""].filter(Boolean).join("　");
+  if (prices){ const sm = document.createElement("small"); sm.textContent = prices; n.appendChild(sm); }
+  const d = sumQty(dayRowsOf(g.id)), m = sumQty(monthRowsOf(g.id));
+  const a = document.createElement("span"); a.className = "amt c1" + (d ? " has" : ""); a.textContent = d ? fmt(d) : "—";
+  const mm = document.createElement("span"); mm.className = "amt c2 mon" + (m ? " has" : ""); mm.textContent = m ? fmt(m) : "—";
+  b.append(n, a, mm); b.onclick = () => openQty(g);
+  return b;
 }
 function saveGoodOrder(group){
   const ids = [...group.querySelectorAll(".sortrow")].map(x => x.dataset.id);
@@ -517,15 +509,76 @@ function saveGoodOrder(group){
     }
   }).catch(() => fail("請檢查網路後再試。"));
 }
-function saveQty(item_id, entry_date, qty, price, sale_price){
-  const fail = text => setTimeout(async () => { await load(); setMsg("數量沒有存成功：" + text); });
-  qsaving = qsaving.then(async () => {
-    const r = qty > 0
-      ? await sb.from("purchase_qty").upsert({ item_id, entry_date, qty, price, sale_price, updated_at: new Date().toISOString() }, { onConflict: "item_id,entry_date" })
-      : await sb.from("purchase_qty").delete().eq("item_id", item_id).eq("entry_date", entry_date);
-    if (r.error) fail(r.error.message);
-  }).catch(() => fail("請檢查網路後再試。"));
+// 進貨數量視窗：操作方式與收入相同
+let qGood = null, qEdit = null, qBusy = false;
+function openQty(g){
+  qGood = g; qEdit = null;
+  $("qTitle").textContent = g.name; $("qErr").textContent = "";
+  $("qHint").textContent = "輸入這次進貨的數量";
+  refreshQty();
+  $("qMask").classList.add("on"); $("qMask").firstElementChild.scrollTop = 0;
+  $("qInput").focus({ preventScroll: true });
 }
+function closeQty(){ if (!qBusy) $("qMask").classList.remove("on"); }
+function refreshQty(){
+  const list = dayRowsOf(qGood.id);
+  const sel = list.find(x => x.id === qEdit); if (!sel) qEdit = null;
+  $("qInput").value = sel ? Number(sel.qty) : "";
+  $("qOk").textContent = sel ? "更新" : "新增";
+  $("qDel").style.display = sel ? "" : "none";
+  const box = $("qEntries"); box.innerHTML = "";
+  list.forEach((x, i) => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "entry"; b.setAttribute("aria-pressed", x.id === qEdit);
+    const l = document.createElement("span"); l.textContent = "第 " + (i+1) + " 筆";
+    const r = document.createElement("span"); r.textContent = fmt(x.qty);
+    b.append(l, r);
+    b.onclick = () => { qEdit = x.id === qEdit ? null : x.id; refreshQty(); $("qInput").focus(); };
+    box.appendChild(b);
+  });
+  if (list.length){
+    const t = document.createElement("div"); t.className = "entrysum";
+    const a = document.createElement("span"); a.textContent = "當日合計（" + list.length + " 筆）";
+    const z = document.createElement("span"); z.textContent = fmt(sumQty(list));
+    t.append(a, z); box.appendChild(t);
+  }
+  const dates = $("qDates"); dates.innerHTML = "";
+  const others = [...new Set(monthRowsOf(qGood.id).map(x => x.entry_date))].filter(d => d !== dayStr()).sort();
+  if (!list.length && others.length){
+    const p = document.createElement("p"); p.textContent = "這一天沒有紀錄。這個月其他日期有紀錄，點日期跳過去修改或刪除：";
+    dates.appendChild(p);
+    others.forEach(d => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "datebtn";
+      const [yy, mm, dd] = d.split("-").map(Number);
+      b.textContent = mm + "/" + dd + "　" + fmt(sumQty(monthRowsOf(qGood.id).filter(x => x.entry_date === d)));
+      b.onclick = async () => { cur = new Date(yy, mm-1, dd); await load(); refreshQty(); };
+      dates.appendChild(b);
+    });
+  }
+}
+async function qWrite(run){
+  if (qBusy) return;
+  qBusy = true; $("qErr").textContent = "";
+  let r;
+  try { r = await run(); } catch (e) { r = { error: e }; }
+  if (!r.error && !r.data.length) r = { error: { message: "資料庫沒有變更任何紀錄。" } };
+  if (!r.error){ qEdit = null; await load(); refreshQty(); }
+  else $("qErr").textContent = "儲存失敗：" + r.error.message;
+  qBusy = false;
+  $("qInput").focus();   // 存完不關閉，可以接著記下一筆
+}
+$("qOk").onclick = () => {
+  const val = $("qInput").value.trim(); if (!val) return;
+  const qty = round2(toNum(val));
+  if (!(qty > 0 && Number.isFinite(qty))){ $("qErr").textContent = "數量要填大於 0 的數字。"; return; }
+  const old = qtys.find(x => x.id === qEdit), updated_at = new Date().toISOString();
+  qWrite(() => old
+    ? sb.from("purchase_qty").update({ qty, updated_at }).eq("id", old.id).select()
+    : sb.from("purchase_qty").insert({ item_id: qGood.id, entry_date: dayStr(), qty, price: Number(qGood.price) || 0, sale_price: Number(qGood.sale_price) || 0, updated_at }).select());
+};
+$("qDel").onclick = () => { if (qEdit !== null) qWrite(() => sb.from("purchase_qty").delete().eq("id", qEdit).select()); };
+$("qClose").onclick = closeQty;
+$("qMask").onclick = e => { if (e.target.id === "qMask") closeQty(); };
+$("qInput").onkeydown = e => { if (e.key === "Enter") $("qOk").click(); if (e.key === "Escape") closeQty(); };
 
 // 品項管理：一次新增多個、改單價、移除
 let goodsBusy = false, goodsBefore = [];

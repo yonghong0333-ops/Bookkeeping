@@ -50,3 +50,10 @@ on conflict (name) do nothing;
 -- 上線時另外把原本填的單價一次性搬到 sale_price（本錢歸零），該步驟不要重跑。
 alter table public.purchase_items add column if not exists sale_price numeric not null default 0;
 alter table public.purchase_qty add column if not exists sale_price numeric not null default 0;
+
+-- 同一品項同一天可以記多筆（一次性遷移，既有資料保留）
+alter table public.purchase_qty add column if not exists id uuid not null default gen_random_uuid();
+alter table public.purchase_qty add column if not exists created_at timestamptz not null default now();
+alter table public.purchase_qty drop constraint if exists purchase_qty_pkey;
+alter table public.purchase_qty add primary key (id);
+create index if not exists purchase_qty_item_date_idx on public.purchase_qty (item_id, entry_date);
