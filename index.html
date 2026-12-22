@@ -120,7 +120,8 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
 .listfoot{display:flex;justify-content:space-between;border-top:1px solid var(--line)}
 .listfoot .add{width:auto;border-top:0}
 .sortrow{cursor:default;user-select:none;-webkit-user-select:none;padding:6px 0}
-.sortrow.drag{background:var(--seg);border-radius:14px}
+.sortrow{transition:box-shadow .18s ease,background-color .18s ease}
+.sortrow.drag{position:relative;z-index:2;background:var(--seg);border-radius:14px;box-shadow:0 10px 24px rgba(0,0,0,.18)}
 .grip{flex:none;width:56px;height:48px;border:0;background:none;font:inherit;font-size:24px;color:var(--muted);cursor:grab;touch-action:none;-webkit-touch-callout:none}
 .grip:focus-visible{outline:2px solid #111;outline-offset:-2px;border-radius:12px}
 .wipe{display:block;margin:28px auto 0;background:none;border:0;color:var(--expense);font:inherit;font-size:16px;font-weight:600;padding:10px 16px;cursor:pointer}
@@ -647,6 +648,22 @@ $("iMask").onclick = e => { if (e.target.id === "iMask") closeGoods(); };
 
 // 調整順序：拖曳右側 ≡（鍵盤可用上下鍵），放開就儲存
 let sorting = false, saving = Promise.resolve();
+// 換位置時讓其他列滑到新位置
+function slideRows(list, skip, mutate){
+  const rows = [...list.querySelectorAll(".sortrow")].filter(x => x !== skip);
+  const before = rows.map(x => x.getBoundingClientRect().top);
+  mutate();
+  if (still()) return;
+  rows.forEach((x, i) => {
+    x.getAnimations().forEach(a => a.cancel());
+    const d = before[i] - x.getBoundingClientRect().top;
+    if (d) x.animate([{ transform: "translateY(" + d + "px)" }, { transform: "none" }], { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" });
+  });
+}
+// 放開或用鍵盤移動時，讓那一列從原處滑到定位
+function settle(row, from){
+  if (!still() && from) row.animate([{ transform: "translateY(" + from + "px)" }, { transform: "none" }], { duration: 200, easing: "cubic-bezier(.2,.8,.2,1)" });
+}
 function sortRow(c, save = saveOrder){
   const row = document.createElement("div"); row.className = "row sortrow"; row.dataset.id = c.id;
   const n = document.createElement("span"); n.textContent = c.name;
@@ -655,12 +672,19 @@ function sortRow(c, save = saveOrder){
   g.onpointerdown = e => {
     if (!e.isPrimary || e.button !== 0) return;
     e.preventDefault(); row.classList.add("drag");
-    let y = e.clientY;
+    let y = e.clientY, shift = 0;
+    const list = row.parentNode;
+    // 版面位置（不含動畫位移），避免滑動中的列造成來回跳動
+    const topOf = x => list.getBoundingClientRect().top + x.offsetTop - list.offsetTop;
+    const grab = y - row.getBoundingClientRect().top;
     const place = () => {
-      const others = [...row.parentNode.querySelectorAll(".sortrow")].filter(x => x !== row);
-      const after = others.find(x => { const r = x.getBoundingClientRect(); return y < r.top + r.height/2; });
-      if (after) row.parentNode.insertBefore(row, after);
-      else others.length && others[others.length-1].after(row);
+      const others = [...list.querySelectorAll(".sortrow")].filter(x => x !== row);
+      const after = others.find(x => y < topOf(x) + x.offsetHeight/2);
+      const last = others[others.length-1];
+      if (after){ if (row.nextElementSibling !== after) slideRows(list, row, () => list.insertBefore(row, after)); }
+      else if (last && last.nextElementSibling !== row) slideRows(list, row, () => last.after(row));
+      shift = y - grab - topOf(row);   // 拖曳中的列跟著手指走
+      row.style.transform = "translateY(" + shift + "px) scale(1.02)";
     };
     const move = ev => { if (ev.pointerId !== e.pointerId) return; y = ev.clientY; place(); };
     // 拖到螢幕上下邊緣時自動捲動，長清單也能一路拖到最上面
@@ -671,7 +695,7 @@ function sortRow(c, save = saveOrder){
     const up = ev => {
       if (ev.pointerId !== e.pointerId) return;
       removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
-      clearInterval(timer); row.classList.remove("drag"); save(row.parentNode);
+      clearInterval(timer); row.classList.remove("drag"); row.style.transform = ""; settle(row, shift); save(list);
     };
     addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
   };
@@ -679,7 +703,9 @@ function sortRow(c, save = saveOrder){
     const other = e.key === "ArrowUp" ? row.previousElementSibling : e.key === "ArrowDown" ? row.nextElementSibling : null;
     if (!other || !other.classList.contains("sortrow")) return;
     e.preventDefault();
-    if (e.key === "ArrowUp") other.before(row); else other.after(row);
+    const top = row.getBoundingClientRect().top;
+    slideRows(row.parentNode, row, () => { if (e.key === "ArrowUp") other.before(row); else other.after(row); });
+    settle(row, top - row.getBoundingClientRect().top);
     g.focus(); save(row.parentNode);
   };
   row.append(n, g);
