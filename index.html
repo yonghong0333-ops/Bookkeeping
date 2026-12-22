@@ -446,7 +446,9 @@ function renderPurchases(view){
   (gcat === ALL ? CATS : [gcat]).forEach(name => {
     const items = goods.filter(g => catOf(g) === name);
     if (items.length && gcat === ALL){ const h = document.createElement("div"); h.className = "grp"; h.textContent = name; list.appendChild(h); }
-    items.forEach(g => list.appendChild(qtyRow(g, refreshSum)));
+    const group = document.createElement("div");   // 只能在同一分類裡拖曳
+    items.forEach(g => group.appendChild(sorting ? sortRow(g, saveGoodOrder) : qtyRow(g, refreshSum)));
+    list.appendChild(group);
   });
   if (!inCat().length){ const empty = document.createElement("div"); empty.className = "grp"; empty.textContent = "這個分類還沒有品項。"; list.appendChild(empty); }
   const add = document.createElement("button"); add.type = "button"; add.className = "add"; add.textContent = inCat().length ? "＋ 新增／管理品項" : "＋ 新增品項";
@@ -454,7 +456,11 @@ function renderPurchases(view){
   const mc = document.createElement("button"); mc.type = "button"; mc.className = "add"; mc.textContent = "管理分類";
   mc.onclick = openCats;
   const foot = document.createElement("div"); foot.className = "listfoot";
-  foot.append(add, mc); list.appendChild(foot);
+  foot.append(add, mc);
+  const srt = document.createElement("button"); srt.type = "button"; srt.className = "add"; srt.textContent = sorting ? "完成" : "⇅ 調整順序";
+  srt.onclick = () => { sorting = !sorting; render(); };
+  if (!sorting) list.appendChild(foot);
+  if (sorting || inCat().length > 1) list.appendChild(srt);
   refreshSum();
   view.append(chips, pick, list, sum);
 }
@@ -491,6 +497,24 @@ function qtyRow(g, changed){
   box.append(step("−", -1), input, step("＋", 1));
   row.append(info, box); show();
   return row;
+}
+function saveGoodOrder(group){
+  const ids = [...group.querySelectorAll(".sortrow")].map(x => x.dataset.id);
+  const moved = ids.map(id => goods.find(g => g.id === id)).filter(Boolean);
+  let i = 0;
+  const next = goods.map(g => ids.includes(g.id) ? moved[i++] : g);   // 其他分類的位置不變
+  const jobs = [];
+  next.forEach((g, n) => { if (g.sort_order !== n+1){ g.sort_order = n+1; jobs.push({ id: g.id, sort_order: n+1 }); } });
+  goods = next;
+  if (!jobs.length) return;
+  setMsg("");
+  const fail = text => setTimeout(async () => { await load(); setMsg("順序沒有存成功：" + text); });
+  qsaving = qsaving.then(async () => {
+    for (const j of jobs){
+      const r = await sb.from("purchase_items").update({ sort_order: j.sort_order }).eq("id", j.id).select();
+      if (r.error || !r.data.length){ fail(r.error ? r.error.message : "資料庫不允許修改品項。"); return; }
+    }
+  }).catch(() => fail("請檢查網路後再試。"));
 }
 function saveQty(item_id, entry_date, qty, price, sale_price){
   const fail = text => setTimeout(async () => { await load(); setMsg("數量沒有存成功：" + text); });
@@ -623,7 +647,7 @@ $("iMask").onclick = e => { if (e.target.id === "iMask") closeGoods(); };
 
 // 調整順序：拖曳右側 ≡（鍵盤可用上下鍵），放開就儲存
 let sorting = false, saving = Promise.resolve();
-function sortRow(c){
+function sortRow(c, save = saveOrder){
   const row = document.createElement("div"); row.className = "row sortrow"; row.dataset.id = c.id;
   const n = document.createElement("span"); n.textContent = c.name;
   const g = document.createElement("button"); g.type = "button"; g.className = "grip"; g.textContent = "≡";
@@ -631,17 +655,23 @@ function sortRow(c){
   g.onpointerdown = e => {
     if (!e.isPrimary || e.button !== 0) return;
     e.preventDefault(); row.classList.add("drag");
-    const move = ev => {
-      if (ev.pointerId !== e.pointerId) return;
+    let y = e.clientY;
+    const place = () => {
       const others = [...row.parentNode.querySelectorAll(".sortrow")].filter(x => x !== row);
-      const after = others.find(x => { const r = x.getBoundingClientRect(); return ev.clientY < r.top + r.height/2; });
+      const after = others.find(x => { const r = x.getBoundingClientRect(); return y < r.top + r.height/2; });
       if (after) row.parentNode.insertBefore(row, after);
       else others.length && others[others.length-1].after(row);
     };
+    const move = ev => { if (ev.pointerId !== e.pointerId) return; y = ev.clientY; place(); };
+    // 拖到螢幕上下邊緣時自動捲動，長清單也能一路拖到最上面
+    const timer = setInterval(() => {
+      const d = y < 90 ? -12 : y > innerHeight - 90 ? 12 : 0;
+      if (d){ scrollBy(0, d); place(); }
+    }, 16);
     const up = ev => {
       if (ev.pointerId !== e.pointerId) return;
       removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
-      row.classList.remove("drag"); saveOrder(row.parentNode);
+      clearInterval(timer); row.classList.remove("drag"); save(row.parentNode);
     };
     addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", up);
   };
@@ -650,7 +680,7 @@ function sortRow(c){
     if (!other || !other.classList.contains("sortrow")) return;
     e.preventDefault();
     if (e.key === "ArrowUp") other.before(row); else other.after(row);
-    g.focus(); saveOrder(row.parentNode);
+    g.focus(); save(row.parentNode);
   };
   row.append(n, g);
   return row;
