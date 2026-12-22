@@ -149,6 +149,10 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
 .cats button{border:0;border-radius:14px;background:var(--card);color:var(--text);font:inherit;font-size:15px;font-weight:600;padding:11px 0;cursor:pointer;white-space:nowrap;transition:background-color .2s ease,transform .12s ease}
 .cats button[aria-pressed="true"]{background:#111;color:#fff}
 .cats button:active{transform:scale(.94)}
+.catsel{display:none;width:100%;margin-bottom:12px;font:inherit;font-size:18px;font-weight:600;padding:14px 44px 14px 18px;border:0;border-radius:18px;color:var(--text);cursor:pointer;-webkit-appearance:none;appearance:none;
+  background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9'%3E%3Cpath d='M1 1l6 6 6-6' fill='none' stroke='%238a8178' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 18px center}
+/* 手機（含橫拿）和平板直向：分類改用下拉選單 */
+@media (orientation:portrait),(max-width:600px),(max-height:500px){.cats{display:none}.catsel{display:block}}
 .grp{font-size:14px;font-weight:700;color:var(--muted);padding:18px 0 0}
 .prow2 select{grid-column:1/-1;font:inherit;font-size:16px;padding:10px 12px;margin:-4px 0 16px;border:1px solid #ddd;border-radius:14px;background:#fff;color:var(--text)}
 #iMask{z-index:6}
@@ -410,6 +414,10 @@ function renderPurchases(view){
     b.onclick = () => { if (name === gcat) return; gcat = name; render(); animIn(document.querySelector("#view .list")); };
     chips.appendChild(b);
   });
+  const pick = document.createElement("select"); pick.className = "catsel"; pick.setAttribute("aria-label", "選擇分類");
+  CATS.concat(ALL).forEach(name => pick.add(new Option(name + "（" + goods.filter(g => name === ALL || catOf(g) === name).length + "）", name)));
+  pick.value = gcat;
+  pick.onchange = () => { gcat = pick.value; render(); animIn(document.querySelector("#view .list")); };
   (gcat === ALL ? CATS : [gcat]).forEach(name => {
     const items = goods.filter(g => catOf(g) === name);
     if (items.length && gcat === ALL){ const h = document.createElement("div"); h.className = "grp"; h.textContent = name; list.appendChild(h); }
@@ -420,7 +428,7 @@ function renderPurchases(view){
   add.onclick = openGoods;
   list.appendChild(add);
   refreshSum();
-  view.append(chips, list, sum);
+  view.append(chips, pick, list, sum);
 }
 function qtyRow(g, changed){
   const date = dayStr();
