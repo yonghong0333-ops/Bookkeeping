@@ -1,22 +1,5 @@
--- 進貨單：一張單一列，品項放在 items（[{name, qty, price}]）。權限與 entries 相同。
-create table if not exists public.purchases (
-  id uuid primary key default gen_random_uuid(),
-  entry_date date not null,
-  supplier text not null default '',
-  items jsonb not null default '[]'::jsonb check (jsonb_typeof(items) = 'array'),
-  note text not null default '',
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-create index if not exists purchases_entry_date_idx on public.purchases (entry_date);
-alter table public.purchases enable row level security;
-revoke all on public.purchases from anon, authenticated;
-grant select, insert, update, delete on public.purchases to authenticated;
-drop policy if exists "allowed users full access" on public.purchases;
-create policy "allowed users full access" on public.purchases
-  for all to authenticated using (public.is_allowed_user()) with check (public.is_allowed_user());
-
--- 常用品項：先建好，開進貨單時只填數量。權限同上。
+-- 進貨：purchase_items 是品項清單，purchase_qty 是每個品項每天的進貨數量。
+-- 權限與 entries 相同。（早先的 public.purchases 進貨單資料表已不使用。）
 create table if not exists public.purchase_items (
   id uuid primary key default gen_random_uuid(),
   name text not null,
@@ -24,9 +7,23 @@ create table if not exists public.purchase_items (
   sort_order integer not null default 0,
   created_at timestamptz not null default now()
 );
-alter table public.purchase_items enable row level security;
-revoke all on public.purchase_items from anon, authenticated;
-grant select, insert, update, delete on public.purchase_items to authenticated;
-drop policy if exists "allowed users full access" on public.purchase_items;
-create policy "allowed users full access" on public.purchase_items
-  for all to authenticated using (public.is_allowed_user()) with check (public.is_allowed_user());
+create table if not exists public.purchase_qty (
+  item_id uuid not null references public.purchase_items(id) on delete cascade,
+  entry_date date not null,
+  qty numeric not null check (qty > 0),
+  price numeric not null default 0,
+  updated_at timestamptz not null default now(),
+  primary key (item_id, entry_date)
+);
+create index if not exists purchase_qty_entry_date_idx on public.purchase_qty (entry_date);
+do $$
+declare t text;
+begin
+  foreach t in array array['purchase_items','purchase_qty'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('revoke all on public.%I from anon, authenticated', t);
+    execute format('grant select, insert, update, delete on public.%I to authenticated', t);
+    execute format('drop policy if exists "allowed users full access" on public.%I', t);
+    execute format('create policy "allowed users full access" on public.%I for all to authenticated using (public.is_allowed_user()) with check (public.is_allowed_user())', t);
+  end loop;
+end $$;
