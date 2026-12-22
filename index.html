@@ -149,6 +149,15 @@ h2{font-size:17px;font-weight:600;color:var(--muted);margin:26px 8px 14px}
 .psum{display:flex;justify-content:space-between;font-size:18px;font-weight:700;padding:4px 4px 14px}
 .perr{color:var(--expense);font-size:15px;margin:0 0 10px}
 .prow span:first-child small{display:block;font-size:14px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mask{display:flex;overflow:clip;visibility:hidden;opacity:0;transition:opacity .25s ease,visibility 0s linear .25s}
+.mask.on{visibility:visible;opacity:1;transition:opacity .25s ease,visibility 0s}
+.sheet{transform:translateY(100%);transition:transform .25s cubic-bezier(.4,0,1,1)}
+.mask.on .sheet{transform:none;transition:transform .34s cubic-bezier(.2,.8,.2,1)}
+.seg button{transition:background-color .22s ease,box-shadow .22s ease,transform .12s ease}
+.row,.add,.sum .go,.pnums button,.sheet .btns button,.month button,.datebtn,.entry{transition:opacity .15s ease,transform .12s ease,background-color .15s ease}
+.seg button:active,.pnums button:active,.sheet .btns button:active,.month button:active{transform:scale(.94)}
+.row:active,.add:active{opacity:.55}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 </head>
@@ -276,6 +285,20 @@ function playSlide(){
     [{ opacity: 0, transform: "translateX(" + dir * 40 + "px)" }, { opacity: 1, transform: "none" }],
     { duration: 280, easing: "cubic-bezier(.2,.7,.3,1)" });
 }
+const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+function animIn(el){ if (!still()) el.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "ease-out" }); }
+function animOut(el, done){
+  el.classList.add("gone");
+  if (still()){ el.remove(); if (done) done(); return; }
+  el.style.pointerEvents = "none";
+  el.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateX(-30px)" }], { duration: 180, easing: "ease-in", fill: "forwards" })
+    .onfinish = () => { el.remove(); if (done) done(); };
+}
+const tabs = ["income","expense","purchase","total"];
+function switchTab(t){
+  if (t === tab) return;
+  slide = Math.sign(tabs.indexOf(t) - tabs.indexOf(tab)); tab = t; sorting = false; render(); playSlide();
+}
 function setMsg(t){ $("msg").textContent = t || ""; }
 
 async function load(){
@@ -327,7 +350,7 @@ function render(){
     $("title").textContent = "當日合計";
     view.innerHTML = box(amounts, true) + '<h2>' + (cur.getMonth()+1) + ' 月累計</h2>' + box(monthAmounts, false);
     view.querySelectorAll("[data-go]").forEach(el => {
-      const go = () => { tab = el.dataset.go; render(); };
+      const go = () => switchTab(el.dataset.go);
       el.onclick = go;
       el.onkeydown = e => { if (e.key === "Enter" || e.key === " "){ e.preventDefault(); go(); } };
     });
@@ -449,7 +472,7 @@ function addGoodRow(g){
   const row = document.createElement("div"); row.className = "prow2"; if (g) row.dataset.id = g.id;
   const nm = document.createElement("input"); nm.className = "nm"; nm.placeholder = "品名"; nm.setAttribute("aria-label", "品名"); nm.value = g ? g.name : "";
   const pr = document.createElement("input"); pr.className = "pr"; pr.placeholder = "單價"; pr.setAttribute("aria-label", "單價"); pr.inputMode = "decimal"; pr.value = g && Number(g.price) ? g.price : "";
-  const rm = document.createElement("button"); rm.type = "button"; rm.textContent = "移除"; rm.onclick = () => row.remove();
+  const rm = document.createElement("button"); rm.type = "button"; rm.textContent = "移除"; rm.onclick = () => animOut(row);
   row.append(nm, pr, rm);
   $("iRows").appendChild(row);
 }
@@ -462,7 +485,7 @@ function openGoods(){
 }
 function closeGoods(){ if (!goodsBusy) $("iMask").classList.remove("on"); }
 async function saveGoods(){
-  const rows = [...$("iRows").children].map(r => ({ id: r.dataset.id, name: r.querySelector(".nm").value.trim(), price: r.querySelector(".pr").value.trim() }))
+  const rows = [...$("iRows").children].filter(r => !r.classList.contains("gone")).map(r => ({ id: r.dataset.id, name: r.querySelector(".nm").value.trim(), price: r.querySelector(".pr").value.trim() }))
     .filter(r => r.id || r.name || r.price);
   rows.forEach(r => r.price = r.price ? toNum(r.price) : 0);
   if (rows.some(r => !r.name || !Number.isFinite(r.price))) return "每一列都要有品名，單價只能填數字。";
@@ -491,7 +514,7 @@ $("iSave").onclick = async () => {
   closeGoods(); render();
   if (typed) fillLines(typed);   // 保留進貨單上已經填的數量
 };
-$("iAdd").onclick = () => { addGoodRow(); $("iRows").lastChild.querySelector(".nm").focus(); };
+$("iAdd").onclick = () => { addGoodRow(); const row = $("iRows").lastChild; animIn(row); row.querySelector(".nm").focus({ preventScroll: false }); };
 $("iCancel").onclick = closeGoods;
 $("iMask").onclick = e => { if (e.target.id === "iMask") closeGoods(); };
 $("pManage").onclick = openGoods;
@@ -597,7 +620,7 @@ function openSheet(c){
   $("sheetHint").textContent = Number(c.fee_percent) > 0 ? "輸入收款金額，系統自動扣 " + Number(c.fee_percent) + "%" : "";
   setConfirm(false); $("sheetDelItem").hidden = false;
   refreshSheet();
-  $("mask").classList.add("on"); $("sheetInput").focus();
+  $("mask").classList.add("on"); $("sheetInput").focus({ preventScroll: true });
 }
 // 依目前資料重畫當日明細：同一天同一項目可以記很多筆，合計自動加總
 function refreshSheet(){
@@ -651,7 +674,7 @@ function addItem(){
   $("sheetInput").value = ""; $("sheetHint").textContent = ""; $("sheetDates").innerHTML = ""; $("sheetEntries").innerHTML = "";
   $("sheetClear").style.display = "none"; $("sheetOk").textContent = "儲存"; $("sheetCancel").textContent = "取消";
   setConfirm(false); $("sheetDelItem").hidden = true;
-  $("mask").classList.add("on"); $("sheetInput").focus();
+  $("mask").classList.add("on"); $("sheetInput").focus({ preventScroll: true });
 }
 function setConfirm(on){
   ["sheetHint","sheetDates","sheetEntries","sheetInput","sheetBtns","sheetDelItem"].forEach(id => { $(id).hidden = on; });
@@ -679,7 +702,7 @@ $("sheetClear").onclick = async () => {
   if (editEntry === null) return;
   const r = await sb.from("entries").delete().eq("id", editEntry);
   editEntry = null;
-  if (!(await fail(r))){ await load(); refreshSheet(); $("sheetInput").focus(); }
+  if (!(await fail(r))){ await load(); refreshSheet(); $("sheetInput").focus({ preventScroll: true }); }
 };
 $("sheetOk").onclick = async () => {
   const val = $("sheetInput").value.trim(); let r;
@@ -702,7 +725,7 @@ $("sheetOk").onclick = async () => {
 };
 $("sheetInput").addEventListener("keydown", e => { if (e.key==="Enter") $("sheetOk").click(); if (e.key==="Escape") closeSheet(); });
 
-document.querySelectorAll(".seg button").forEach(b => b.onclick = () => { tab = b.dataset.tab; sorting = false; render(); });
+document.querySelectorAll(".seg button").forEach(b => b.onclick = () => switchTab(b.dataset.tab));
 $("prev").onclick = () => { cur.setDate(cur.getDate()-1); slide = -1; if (session) load(); };
 $("next").onclick = () => { cur.setDate(cur.getDate()+1); slide = 1; if (session) load(); };
 $("datePick").onchange = e => { if (!e.target.value) return; const [y,m,d] = e.target.value.split("-").map(Number); const next = new Date(y, m-1, d); slide = Math.sign(next - new Date(cur.getFullYear(), cur.getMonth(), cur.getDate())); cur = next; if (session) load(); };
